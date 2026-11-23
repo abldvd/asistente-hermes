@@ -80,6 +80,9 @@ Sin límites de tono ni de temas: el modelo resume y parodia con libertad (humor
 
 ## Enfoques considerados
 
+> **Cambio (23-nov, tras aprobar):** el usuario quiere una skill que ejecute el propio Hermes desde el chat, no un programa. Se implementa como `skills/guiones-voicestudio/` (SKILL.md + `references/` + dos scripts pequeños: `llamar.py`, una llamada aislada a Ollama por capítulo, y `vs.py`, ayudante de la API de VoiceStudio y validador). Hermes coordina los pasos; el plan de Python (`asistente.guiones`) queda descartado.
+
+
 1. **Script de Python con una llamada a Ollama por capítulo** (*elegido*). Mismo patrón que `correo_auto`: `python -m asistente.guiones parodia` hace todo el trabajo pesado; la skill solo explica a Hermes cómo lanzarlo, cuándo preguntar y cómo informar. Robusto, retomable, sin tocar la configuración de Hermes.
 2. **Hermes coordina con `delegate_task` contra Ollama.** Descartado: `delegation.provider` es global (hoy Claude) y el hook `tope_delegacion` contaría cada capítulo como una llamada a Claude; además el modelo principal tendría que encadenar más de 50 llamadas a herramientas.
 3. **Hermes lee los capítulos él mismo.** Descartado por el usuario: llena el contexto.
