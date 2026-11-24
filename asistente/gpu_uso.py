@@ -8,8 +8,10 @@ import re
 import subprocess
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 
 from . import juego
+from .estado import leer_json
 
 _SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _PID_VRAM = re.compile(r"pid_(\d+)_", re.IGNORECASE)
@@ -86,9 +88,10 @@ def pids_cola(puerto_whisper: int, netstat=_netstat, padre_de=_padre_de, nombres
 
 def ocupantes(procesos: dict[int, str], gpu_3d: int | None, vram_mb: dict[int, int],
               modelos_ollama: list[str], cfg: dict, excluidos: set[int],
-              padres: dict[int, int] | None = None) -> list[Ocupante]:
+              padres: dict[int, int] | None = None, esperando: list[str] | None = None) -> list[Ocupante]:
     """`padres`: pid -> pid del padre; un llama-server.exe hijo de ollama.exe es el runner de
-    Ollama (se juzga por /api/ps) y no cuenta como proyecto."""
+    Ollama (se juzga por /api/ps) y no cuenta como proyecto.
+    `esperando`: modelos de peticiones locales que Ollama tiene en cola (según el relevo)."""
     cola = cfg.get("cola_gpu", {})
     res: list[Ocupante] = []
     runners = {pid for pid, n in procesos.items()
@@ -122,7 +125,29 @@ def ocupantes(procesos: dict[int, str], gpu_3d: int | None, vram_mb: dict[int, i
     for m in modelos_ollama:
         if m not in propios:
             res.append(Ocupante("ollama", m))
+    for m in esperando or []:
+        o = Ocupante("ollama", f"petición local en espera ({m})")
+        if o not in res:
+            res.append(o)
     return res
+
+
+def estado_relevo(ahora: datetime | None = None) -> dict | None:
+    """Estado del relevo de Ollama si se escribió hace menos de 10 s; si no (o ilegible), None."""
+    est = leer_json("relevo_ollama", None)
+    if not isinstance(est, dict):
+        return None
+    try:
+        edad = ((ahora or datetime.now()) - datetime.fromisoformat(est["t"])).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return None
+    return est if 0 <= edad < 10 else None
+
+
+def esperando_del_relevo(ahora: datetime | None = None) -> list[str]:
+    est = estado_relevo(ahora)
+    lista = est.get("locales_esperando") if est else None
+    return [str(m) for m in lista] if isinstance(lista, list) else []
 
 
 def _modelos_ollama() -> list[str]:
@@ -146,4 +171,5 @@ def ocupantes_ahora(cfg: dict) -> list[Ocupante]:
     csv_3d = _ejecutar(["typeperf", _CONTADOR_3D, "-sc", "1"]).strip()
     gpu_3d = juego.gpu_ajena_de_csv(csv_3d, de_cola | juego.pids_ollama())
     vram = vram_por_pid_de_csv(_ejecutar(["typeperf", _CONTADOR_VRAM, "-sc", "1"]).strip())
-    return ocupantes(procesos, gpu_3d, vram, _modelos_ollama(), cfg, de_cola, padres)
+    return ocupantes(procesos, gpu_3d, vram, _modelos_ollama(), cfg, de_cola, padres,
+                     esperando=esperando_del_relevo())

@@ -8,7 +8,6 @@ import urllib.request
 from datetime import datetime
 
 from asistente import bazarr, cola_gpu, gpu_uso, juego
-from asistente.estado import leer_json
 
 _SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _WHISPER = "transcripción de Whisper"
@@ -25,13 +24,10 @@ def cortar_lingarr(cfg: dict, ejecutar=_ejecutar_defecto, ahora: datetime | None
 
     No corta nada aquí: el relevo cierra esas conexiones solo en cuanto se guarda el estado 'pausada'.
     """
-    est = leer_json("relevo_ollama", None)
-    if not isinstance(est, dict):
-        return False
+    est = gpu_uso.estado_relevo(ahora)
     try:
-        edad = ((ahora or datetime.now()) - datetime.fromisoformat(est["t"])).total_seconds()
-        return 0 <= edad < 10 and int(est.get("remotas_abiertas", 0)) > 0
-    except (KeyError, TypeError, ValueError):
+        return est is not None and int(est.get("remotas_abiertas", 0)) > 0
+    except (TypeError, ValueError):
         return False
 
 

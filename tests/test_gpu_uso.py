@@ -91,3 +91,29 @@ def test_pids_cola_padre_ajeno_y_sin_whisper():
                           nombres=lambda: {5: "explorer.exe"})
     assert r == {100}
     assert gpu_uso.pids_cola(9000, netstat=lambda: "", padre_de=lambda p: None, nombres=lambda: {}) == set()
+
+
+
+def test_ocupantes_incluye_peticion_local_en_espera():
+    r = gpu_uso.ocupantes({}, 0, {}, [], CFG, set(), esperando=["gemma4-64k", "gemma4-64k", "?"])
+    assert r == [Ocupante("ollama", "petición local en espera (gemma4-64k)"),
+                 Ocupante("ollama", "petición local en espera (?)")]
+
+
+def test_ocupantes_sin_esperando_igual_que_antes():
+    assert gpu_uso.ocupantes({}, 0, {}, [], CFG, set(), esperando=[]) == []
+
+
+def test_esperando_del_relevo_lee_estado_reciente():
+    from datetime import datetime, timedelta
+    from asistente.estado import escribir_json
+    ahora = datetime(2026, 11, 24, 12, 0, 0)
+    assert gpu_uso.esperando_del_relevo(ahora) == []
+    escribir_json("relevo_ollama", {"remotas_abiertas": 0, "locales_esperando": ["gemma4-64k"],
+                                    "t": (ahora - timedelta(seconds=3)).isoformat()})
+    assert gpu_uso.esperando_del_relevo(ahora) == ["gemma4-64k"]
+    escribir_json("relevo_ollama", {"remotas_abiertas": 0, "locales_esperando": ["gemma4-64k"],
+                                    "t": (ahora - timedelta(seconds=30)).isoformat()})
+    assert gpu_uso.esperando_del_relevo(ahora) == []
+    escribir_json("relevo_ollama", {"remotas_abiertas": 1, "t": ahora.isoformat()})  # formato antiguo
+    assert gpu_uso.esperando_del_relevo(ahora) == []
