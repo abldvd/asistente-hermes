@@ -2,4 +2,10 @@
  "juegos": ["Cyberpunk2077.exe", "eldenring.exe"], "umbral_gpu": 70,
  "umbral_semana": 90,
  "retraso_bloque_min": 30, "retraso_max_h": 4,
- "ruta_uso": "~/.claude/uso-5h.json"}
+ "ruta_uso": "~/.claude/uso-5h.json",
+ "cola_gpu": {"puerto_whisper": 9000, "vram_umbral_mb": 2048, "reanudar_min": 3, "resumen_h": 4,
+  "modelos_cola": ["gemma4:12b"], "proyectos": ["llama-server.exe"],
+  "ignorar_vram": ["dwm.exe", "explorer.exe", "ollama.exe", "ollama app.exe"],
+  "whisper_dir": "~/whisper-asr", "tarea_whisper": "Whisper ASR (Bazarr)",
+  "tarea_subs": "Subtitulos traduccion (Bazarr)",
+  "relevo": {"escucha": "0.0.0.0:11434", "destino": "127.0.0.1:11435"}}}

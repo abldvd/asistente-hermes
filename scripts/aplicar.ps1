@@ -79,6 +79,7 @@ if ($cambio) { [IO.File]::WriteAllText($allow, ($al | ConvertTo-Json -Depth 5), 
 $hs = Join-Path $hermesHome "scripts"
 New-Item -ItemType Directory -Force $hs | Out-Null
 Copy-Item (Join-Path $repo "scripts/cron_correo.py") (Join-Path $hs "cron_correo.py") -Force
+Copy-Item (Join-Path $repo "scripts/cron_cola_gpu.py") (Join-Path $hs "cron_cola_gpu.py") -Force
 Write-Output "script de cron copiado"
 
 # 6. Vigía de juegos al iniciar sesión (descarga los modelos de la GPU si hay juego)
