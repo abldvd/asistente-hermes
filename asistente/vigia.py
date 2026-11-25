@@ -206,9 +206,11 @@ def _anotar_fallo(nombre: str, e: BaseException, t: float) -> None:
 
 
 def _paso_juego() -> None:
-    n = paso(_juego_por_procesos_o_gpu(cargar_config()) or pausa_manual.activa(), modelos_cargados, descargar)
+    juego_abierto = _juego_por_procesos_o_gpu(cargar_config())
+    n = paso(juego_abierto or pausa_manual.activa(), modelos_cargados, descargar)
     if n:
-        _log(datetime.now(), f"juego abierto: {n} modelo(s) descargado(s)")
+        causa = "juego abierto" if juego_abierto else "pausa manual"
+        _log(datetime.now(), f"{causa}: {n} modelo(s) descargado(s)")
 
 
 def _pasos_vuelta() -> list[tuple[str, Callable[[], object]]]:
@@ -228,15 +230,26 @@ def vuelta(pasos: list[tuple[str, Callable[[], object]]] | None = None,
 
 
 def esperar(segundos: float, firma: Callable[[], float] = pausa_manual.firma,
-            sleep: Callable[[float], None] = time.sleep, paso: float = 1.0) -> None:
-    """Duerme hasta `segundos`, pero vuelve en cuanto cambia la marca de pausa manual."""
-    inicial = firma()
+            sleep: Callable[[float], None] = time.sleep, paso: float = 1.0,
+            inicial: float | None = None) -> None:
+    """Duerme hasta `segundos`, pero vuelve en cuanto cambia la marca de pausa manual.
+    `inicial`: marca tomada antes de la vuelta, para notar un cambio ocurrido durante ella."""
+    if inicial is None:
+        inicial = firma()
     transcurrido = 0.0
     while transcurrido < segundos:
         sleep(paso)
         transcurrido += paso
         if firma() != inicial:
             return
+
+
+def ciclo(vuelta_fn: Callable[[], None] = None, esperar_fn: Callable[..., None] = None,
+          firma: Callable[[], float] = pausa_manual.firma) -> None:
+    """Una vuelta y su espera; la marca de pausa se toma ANTES de la vuelta (paso_cola puede tardar minutos)."""
+    inicial = firma()
+    (vuelta_fn or vuelta)()
+    (esperar_fn or esperar)(INTERVALO_S, inicial=inicial)
 
 
 def main() -> int:
@@ -250,8 +263,7 @@ def main() -> int:
     except Exception as e:
         _anotar_fallo("relevo", e, time.monotonic())
     while True:
-        vuelta()
-        esperar(INTERVALO_S)
+        ciclo()
 
 
 if __name__ == "__main__":

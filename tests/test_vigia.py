@@ -22,6 +22,8 @@ def test_error_al_descargar_no_rompe_el_bucle():
 # --- cola de GPU ---
 from datetime import datetime, timedelta
 
+import pytest
+
 from asistente import cola_gpu
 from asistente.gpu_uso import Ocupante
 
@@ -298,3 +300,30 @@ def test_esperar_sin_cambios_agota_el_tiempo():
     dormidas = []
     vigia.esperar(3, firma=lambda: 1.0, sleep=dormidas.append, paso=1.0)
     assert len(dormidas) == 3
+
+
+def test_esperar_con_inicial_nota_un_cambio_ocurrido_antes():
+    dormidas = []
+    vigia.esperar(30, firma=lambda: 2.0, sleep=dormidas.append, paso=1.0, inicial=1.0)
+    assert len(dormidas) == 1
+
+
+def test_ciclo_toma_la_firma_antes_de_la_vuelta():
+    estado = {"firma": 1.0}
+    visto = {}
+    vigia.ciclo(vuelta_fn=lambda: estado.update(firma=2.0),
+                esperar_fn=lambda s, inicial: visto.update(inicial=inicial),
+                firma=lambda: estado["firma"])
+    assert visto["inicial"] == 1.0
+
+
+@pytest.mark.parametrize("juego,causa", [(True, "juego abierto"), (False, "pausa manual")])
+def test_paso_juego_log_segun_causa(monkeypatch, juego, causa):
+    logs = []
+    monkeypatch.setattr(vigia, "cargar_config", lambda: {})
+    monkeypatch.setattr(vigia, "_juego_por_procesos_o_gpu", lambda cfg: juego)
+    monkeypatch.setattr(vigia.pausa_manual, "activa", lambda: True)
+    monkeypatch.setattr(vigia, "paso", lambda *a, **k: 2)
+    monkeypatch.setattr(vigia, "_log", lambda t, m: logs.append(m))
+    vigia._paso_juego()
+    assert logs == [f"{causa}: 2 modelo(s) descargado(s)"]
