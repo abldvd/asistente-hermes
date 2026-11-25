@@ -22,6 +22,20 @@ Privacidad: el correo y el calendario se procesan solo en el ordenador del usuar
 
 Los secretos (`secretos/`) y el estado (`estado/`) no se versionan.
 
+## Cola de GPU: pausa manual
+
+El vigía (`asistente/vigia.py`) pausa la cola de GPU (Whisper, `subs-auto`, Lingarr, modelos de Ollama) cuando hay juego, proyecto u otro uso de la GPU. CLI:
+
+```
+.venv\Scripts\python -m asistente.cola_gpu estado [--json]   # código 10 si está pausada
+.venv\Scripts\python -m asistente.cola_gpu pausar            # pausa manual
+.venv\Scripts\python -m asistente.cola_gpu reanudar          # quita la pausa manual
+```
+
+- `pausar` crea `estado/cola_gpu_manual.json`; `reanudar` lo borra. Ninguna corta nada por sí misma: lo hace el vigía en su siguiente vuelta (despierta en cuanto cambia la marca).
+- La pausa manual tiene la máxima prioridad, **no se reanuda sola** y libera la GPU como un juego: descarga todos los modelos de Ollama, el hook `aviso_juego` corta los mensajes antes de cargar modelo y la compuerta retrasa las tareas ("pausa manual"). No avisa por Telegram.
+- `estado --json` devuelve `estado`, `tipo`, `motivo`, `desde`, `manual` (fecha de la pausa manual o `null`) y `cortado`. Lo lee el widget BldServer de Rainmeter (repo `home-server`).
+
 ## Tests
 
 ```
