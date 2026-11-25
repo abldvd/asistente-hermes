@@ -54,3 +54,13 @@ def test_cli_codigos_y_marcar_hecho(monkeypatch, capsys):
     assert compuerta.main(["--tarea", "prueba"]) == 12
     monkeypatch.setattr(compuerta, "_hay_juego_ahora", lambda cfg: True)
     assert compuerta.main(["--tarea", "otra"]) == 10
+
+
+def test_consultar_con_pausa_manual_espera(monkeypatch):
+    from datetime import datetime as _dt
+    from asistente import pausa_manual
+    monkeypatch.setattr(compuerta, "cargar_config",
+                        lambda: {"juegos": [], "umbral_gpu": 50, "retraso_max_h": 4})
+    monkeypatch.setattr(compuerta, "_hay_juego_ahora", lambda cfg: False)
+    pausa_manual.poner(_dt(2026, 11, 25, 10))
+    assert compuerta.consultar("x") == ("ESPERAR", "pausa manual")

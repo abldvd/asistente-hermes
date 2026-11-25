@@ -43,3 +43,11 @@ def test_main_falla_abierto(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO("{roto"))
     assert aviso_juego.main() == 0
     assert capsys.readouterr().out == ""
+
+
+def test_manual_bloquea_con_aviso_propio():
+    assert decidir({"extra": {"user_message": "hola"}}, juego=False, manual=True) == aviso_juego.AVISO_MANUAL
+
+
+def test_manual_con_exclamacion_pasa():
+    assert decidir({"extra": {"user_message": "!hola"}}, juego=False, manual=True) is None

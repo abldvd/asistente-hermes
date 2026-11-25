@@ -276,3 +276,25 @@ def test_vuelta_sigue_tras_un_fallo_y_lo_anota_como_mucho_cada_10_min(estado_tem
     t[0] = 601
     vigia.vuelta(pasos, reloj=lambda: t[0])
     assert len((estado_temporal / "vigia.log").read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_paso_cola_con_manual_pausa_y_corta():
+    llamadas = []
+    kw = _cola([], llamadas)
+    ev = vigia.paso_cola(_CFG, _T0, manual=lambda: [Ocupante("manual", "pausa manual")], **kw)
+    assert cola_gpu.cargar()["tipo"] == "manual"
+    assert cola_gpu.cargar()["cortado"] == ["whisper"]
+    assert ev[0]["evento"] == "pausa"
+
+
+def test_esperar_vuelve_al_cambiar_la_firma():
+    firmas = iter([1.0, 1.0, 2.0])
+    dormidas = []
+    vigia.esperar(30, firma=lambda: next(firmas), sleep=dormidas.append, paso=1.0)
+    assert len(dormidas) == 2
+
+
+def test_esperar_sin_cambios_agota_el_tiempo():
+    dormidas = []
+    vigia.esperar(3, firma=lambda: 1.0, sleep=dormidas.append, paso=1.0)
+    assert len(dormidas) == 3

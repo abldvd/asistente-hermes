@@ -14,7 +14,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 
-from asistente import juego, uso
+from asistente import juego, pausa_manual, uso
 from asistente.estado import cargar_config, escribir_json, leer_json
 
 CODIGOS = {"EJECUTAR": 0, "ESPERAR": 10, "SALTAR": 11, "HECHO": 12, "YA_SALTADO": 12}
@@ -69,13 +69,16 @@ def consultar(tarea: str, requiere_claude: bool = False) -> tuple[str, str]:
     clave = f"compuerta_{tarea}"
     ahora = datetime.now()
     est = _estado_de_hoy(leer_json(clave, {}), ahora.date())
+    manual = pausa_manual.activa()
     hay_juego = _hay_juego_ahora(cfg)
     cuota_ok, motivo_cuota = _cuota_ok(cfg) if requiere_claude else (True, "")
-    decision, est = decidir(tarea, ahora, hay_juego, cuota_ok, est, cfg["retraso_max_h"])
+    decision, est = decidir(tarea, ahora, hay_juego or manual, cuota_ok, est, cfg["retraso_max_h"])
     escribir_json(clave, est)
     motivos = []
     if hay_juego:
         motivos.append("juego abierto")
+    if manual:
+        motivos.append("pausa manual")
     if not cuota_ok:
         motivos.append(motivo_cuota)
     return decision, ", ".join(motivos) or "sin impedimentos"

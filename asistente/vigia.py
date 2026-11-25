@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from asistente import cola_acciones, cola_gpu, gpu_uso, juego
+from asistente import cola_acciones, cola_gpu, gpu_uso, juego, pausa_manual
 from asistente.estado import RAIZ, cargar_config, estado_dir
 
 OLLAMA = "http://127.0.0.1:11434"
@@ -106,6 +106,7 @@ def _toca_reintento(est: dict, ahora: datetime) -> bool:
 
 def paso_cola(cfg: dict, ahora: datetime,
               ocupantes: Callable[[dict], list] = gpu_uso.ocupantes_ahora,
+              manual: Callable[[], list] = pausa_manual.ocupantes,
               pausar: Callable = cola_acciones.pausar,
               reanudar: Callable = cola_acciones.reanudar,
               whisper_vivo: Callable[[dict], bool] = lambda cfg: bool(
@@ -114,7 +115,7 @@ def paso_cola(cfg: dict, ahora: datetime,
               descargar_cola: Callable[[dict], list[str]] = cola_acciones.descargar_modelos_cola) -> list[dict]:
     """Una vuelta de la cola de GPU. Devuelve los eventos emitidos ([] si algo falla)."""
     try:
-        occ = ocupantes(cfg)
+        occ = [*manual(), *ocupantes(cfg)]
     except Exception:
         return []
     est, eventos = cola_gpu.decidir(cola_gpu.cargar(), occ, ahora, cfg["cola_gpu"]["reanudar_min"])
@@ -205,7 +206,7 @@ def _anotar_fallo(nombre: str, e: BaseException, t: float) -> None:
 
 
 def _paso_juego() -> None:
-    n = paso(_juego_por_procesos_o_gpu(cargar_config()), modelos_cargados, descargar)
+    n = paso(_juego_por_procesos_o_gpu(cargar_config()) or pausa_manual.activa(), modelos_cargados, descargar)
     if n:
         _log(datetime.now(), f"juego abierto: {n} modelo(s) descargado(s)")
 
@@ -226,6 +227,18 @@ def vuelta(pasos: list[tuple[str, Callable[[], object]]] | None = None,
             _anotar_fallo(nombre, e, reloj())
 
 
+def esperar(segundos: float, firma: Callable[[], float] = pausa_manual.firma,
+            sleep: Callable[[float], None] = time.sleep, paso: float = 1.0) -> None:
+    """Duerme hasta `segundos`, pero vuelve en cuanto cambia la marca de pausa manual."""
+    inicial = firma()
+    transcurrido = 0.0
+    while transcurrido < segundos:
+        sleep(paso)
+        transcurrido += paso
+        if firma() != inicial:
+            return
+
+
 def main() -> int:
     try:
         candado = socket.socket()
@@ -238,7 +251,7 @@ def main() -> int:
         _anotar_fallo("relevo", e, time.monotonic())
     while True:
         vuelta()
-        time.sleep(INTERVALO_S)
+        esperar(INTERVALO_S)
 
 
 if __name__ == "__main__":

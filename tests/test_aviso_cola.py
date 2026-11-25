@@ -158,3 +158,7 @@ def test_reanuda_sin_errores_o_con_errores_ajenos_texto_exacto():
     assert avisos([P("juego"), _err("10:30"), R("juego")])[1] == _BASE_REANUDA  # error anterior
     out = avisos([P("juego"), R("juego"), {**P("ollama"), "t": "2026-11-24T11:30:00"}, _err("11:31")])
     assert out[1] == _BASE_REANUDA  # error tras la siguiente pausa
+
+
+def test_pausa_manual_no_avisa():
+    assert avisos([P("manual", "pausa manual")]) == []
