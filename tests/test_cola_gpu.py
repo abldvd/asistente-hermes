@@ -1,6 +1,7 @@
+import json
 from datetime import datetime, timedelta
 
-from asistente import cola_gpu
+from asistente import cola_gpu, pausa_manual
 from asistente.cola_gpu import decidir
 from asistente.gpu_uso import Ocupante
 
@@ -83,3 +84,35 @@ def test_cli_estado_codigos(tmp_path, monkeypatch, capsys):
     cola_gpu.guardar(_pausada("juego", "g.exe"))
     assert cola_gpu.main(["estado"]) == 10
     assert capsys.readouterr().out.strip() == "PAUSADA — juego: g.exe"
+
+
+def test_manual_domina_y_no_reanuda_sin_ocupantes():
+    est, _ = decidir(ACTIVA, [Ocupante("juego", "g.exe"), Ocupante("manual", "pausa manual")], T0, 3)
+    assert est["tipo"] == "manual"
+    est, _ = decidir(est, [Ocupante("manual", "pausa manual")], T0 + 10 * M, 3)
+    assert est["estado"] == "pausada"
+
+
+def test_quitar_manual_reanuda_en_la_siguiente_vuelta():
+    est, ev = decidir(_pausada("manual", "pausa manual"), [], T0 + M, 3)
+    assert est["estado"] == "activa"
+    assert [e["evento"] for e in ev] == ["reanuda"]
+
+
+def test_quitar_manual_con_juego_sigue_pausada_por_juego():
+    est, ev = decidir(_pausada("manual", "pausa manual"), [Ocupante("juego", "g.exe")], T0 + M, 3)
+    assert est["estado"] == "pausada" and est["tipo"] == "juego"
+    assert [e["evento"] for e in ev] == ["cambio"]
+
+
+def test_cli_pausar_reanudar_y_json(capsys):
+    assert cola_gpu.main(["pausar"]) == 0
+    assert pausa_manual.activa()
+    capsys.readouterr()
+    codigo = cola_gpu.main(["estado", "--json"])
+    datos = json.loads(capsys.readouterr().out)
+    assert codigo == 0
+    assert datos["manual"] is not None
+    assert set(datos) == {"estado", "tipo", "motivo", "desde", "manual", "cortado"}
+    assert cola_gpu.main(["reanudar"]) == 0
+    assert not pausa_manual.activa()

@@ -2,6 +2,7 @@
 
 Estado en estado/cola_gpu.json, eventos en estado/cola_gpu_eventos.jsonl.
 Código de salida de `estado`: 0 ACTIVA, 10 PAUSADA.
+`pausar` / `reanudar` ponen y quitan la pausa manual (asistente.pausa_manual).
 """
 from __future__ import annotations
 
@@ -10,11 +11,12 @@ import json
 import sys
 from datetime import datetime, timedelta
 
+from asistente import pausa_manual
 from asistente.estado import estado_dir, escribir_json, leer_json
 from asistente.gpu_uso import Ocupante
 
 NOMBRE = "cola_gpu"
-PRIORIDAD = ("juego", "proyecto", "ollama")
+PRIORIDAD = ("manual", "juego", "proyecto", "ollama")
 
 
 def _defecto() -> dict:
@@ -61,7 +63,8 @@ def decidir(est: dict, ocupantes: list[Ocupante], ahora: datetime,
         if est["libre_desde"] is None:
             est["libre_desde"] = t
         libre = datetime.fromisoformat(est["libre_desde"])
-        if ahora - libre >= timedelta(minutes=reanudar_min):
+        # quitar la pausa manual reanuda en la siguiente vuelta, sin esperar los minutos libres
+        if est["tipo"] == "manual" or ahora - libre >= timedelta(minutes=reanudar_min):
             desde = datetime.fromisoformat(est["desde"]) if est.get("desde") else libre
             eventos.append({"evento": "reanuda", "tipo": est["tipo"], "motivo": est["motivo"],
                             "t": t, "duracion_min": int((ahora - desde).total_seconds() // 60)})
@@ -84,14 +87,26 @@ def pausada() -> bool:
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="asistente.cola_gpu", allow_abbrev=False)
-    p.add_argument("orden", choices=["estado"])
-    p.parse_args(argv)
+    p.add_argument("orden", choices=["estado", "pausar", "reanudar"])
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+    if args.orden == "pausar":
+        pausa_manual.poner(datetime.now())
+        return 0
+    if args.orden == "reanudar":
+        pausa_manual.quitar()
+        return 0
     est = cargar()
-    if est["estado"] == "pausada":
+    codigo = 10 if est["estado"] == "pausada" else 0
+    if args.json:
+        print(json.dumps({"estado": est["estado"], "tipo": est["tipo"], "motivo": est["motivo"],
+                          "desde": est["desde"], "manual": pausa_manual.desde(),
+                          "cortado": est.get("cortado") or []}, ensure_ascii=False))
+    elif codigo:
         print(f"PAUSADA — {est['tipo']}: {est['motivo']}")
-        return 10
-    print("ACTIVA")
-    return 0
+    else:
+        print("ACTIVA")
+    return codigo
 
 
 if __name__ == "__main__":
