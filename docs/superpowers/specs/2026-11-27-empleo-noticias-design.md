@@ -148,7 +148,17 @@ llenarse de ruido.
     Espera por juego, pausa manual o proyecto, con las mismas reglas de espera y salto que Empleo.
   Pueden ser un solo cron que decida qué paso toca; lo decide el constructor.
 
-### Contexto de la wiki (punto de extensión para la búsqueda semántica)
+#### Fuentes añadidas (27-nov, decisión del usuario)
+
+- Reddit queda desactivado: su JSON público responde 403 y ya no se pueden crear apps OAuth.
+- Twitter/X descartado: leer por su API es de pago, y Nitter o el scraping se saltan sus condiciones.
+- Añadidas:
+  - **Bluesky**: lista de cuentas (API pública `getAuthorFeed`, sin login ni reposts);
+  - **Hugging Face Daily Papers**: votos mínimos y tope por día;
+  - los RSS de **Simon Willison** y de **Lobsters** (etiqueta `ai`).
+- Mastodon, fuera por el ruido.
+
+## Contexto de la wiki (punto de extensión para la búsqueda semántica)
 
 - Una interfaz pequeña, `contexto_wiki(noticias) -> lista de páginas candidatas (ruta, título,
   descripción)`, elegida por `config/noticias.json → relacion`:

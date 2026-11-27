@@ -56,7 +56,25 @@
   "rss": [
    "https://openai.com/news/rss.xml",
    "https://deepmind.google/blog/rss.xml",
-   "https://huggingface.co/blog/feed.xml"
-  ]
+   "https://huggingface.co/blog/feed.xml",
+   "https://simonwillison.net/atom/everything/",
+   "https://lobste.rs/t/ai.rss"
+  ],
+  "bluesky": {
+   "cuentas": [
+    "simonwillison.net",
+    "karpathy.bsky.social",
+    "natolambert.bsky.social",
+    "emollick.bsky.social",
+    "swyx.io",
+    "hf.co",
+    "clem.hf.co",
+    "julien-c.hf.co"
+   ]
+  },
+  "hf_papers": {
+   "min_votos": 10,
+   "max": 15
+  }
  }
 }

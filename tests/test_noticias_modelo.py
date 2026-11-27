@@ -25,4 +25,6 @@ def test_cfg_tiene_claves():
               "ollama_url", "temas", "fuentes"):
         assert k in c, k
     assert c["modelos_resumen"] and all(m.endswith(":free") for m in c["modelos_resumen"])
-    assert set(c["fuentes"]) == {"reddit", "github_releases", "github_busqueda", "hn", "rss"}
+    assert set(c["fuentes"]) == {"reddit", "github_releases", "github_busqueda", "hn", "rss", "bluesky", "hf_papers"}
+    assert "https://simonwillison.net/atom/everything/" in c["fuentes"]["rss"]
+    assert "https://lobste.rs/t/ai.rss" in c["fuentes"]["rss"]

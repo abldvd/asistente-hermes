@@ -1,6 +1,7 @@
 """Recolector determinista de noticias (sin LLM). Cada fuente falla por separado."""
 from __future__ import annotations
 
+import gzip
 import html
 import json
 import re
@@ -22,7 +23,9 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 def http_get(url: str, cabeceras: dict) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **cabeceras})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read()
+        datos = r.read()
+    # algún servidor manda gzip sin que se pida (DeepMind): urllib no lo descomprime solo
+    return gzip.decompress(datos) if datos[:2] == b"\x1f\x8b" else datos
 
 
 def _json(datos: bytes):
@@ -98,6 +101,50 @@ def hn(cfg: dict, desde: datetime, get: HttpGet) -> list[Noticia]:
     return res
 
 
+def bluesky(cfg: dict, desde: datetime, get: HttpGet) -> list[Noticia]:
+    """Publicaciones propias (sin reposts ni respuestas) de una lista de cuentas; API pública sin login."""
+    res = []
+    for cuenta in cfg.get("cuentas", []):
+        q = urllib.parse.urlencode({"actor": cuenta, "limit": 30, "filter": "posts_no_replies"})
+        feed = _json(get(f"https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?{q}", {}))["feed"]
+        if not isinstance(feed, list):
+            raise ValueError("feed no es una lista")
+        for item in feed:
+            if item.get("reason"):  # repost de otra cuenta
+                continue
+            post = item["post"]
+            fecha = _fecha_iso(post["record"]["createdAt"])
+            if fecha < desde:
+                continue
+            texto = post["record"].get("text", "")
+            externo = (post.get("embed") or {}).get("external") or {}
+            handle = post["author"]["handle"]
+            if externo.get("uri"):
+                titulo, url = externo.get("title") or texto[:200], externo["uri"]
+            else:
+                titulo, url, texto = texto[:200], f"https://bsky.app/profile/{handle}/post/{post['uri'].rsplit('/', 1)[-1]}", ""
+            res.append(_n(f"bluesky/{cuenta}", titulo, url, fecha,
+                          int(post.get("likeCount", 0)) + int(post.get("repostCount", 0)), texto))
+    return res
+
+
+def hf_papers(cfg: dict, desde: datetime, get: HttpGet) -> list[Noticia]:
+    """Hugging Face Daily Papers: los más votados de la ventana."""
+    datos = _json(get("https://huggingface.co/api/daily_papers?limit=50", {}))
+    if not isinstance(datos, list):
+        raise ValueError("respuesta inesperada")
+    res = []
+    for d in datos:
+        p = d["paper"]
+        fecha = _fecha_iso(p.get("submittedOnDailyAt") or p["publishedAt"])
+        # submittedOnDailyAt es el día (00:00): se compara por fecha, no por hora
+        if fecha.date() >= desde.date() and int(p.get("upvotes", 0)) >= int(cfg.get("min_votos", 0)):
+            res.append(_n("hf_papers", p["title"], f"https://huggingface.co/papers/{p['id']}", fecha,
+                          p.get("upvotes", 0), p.get("ai_summary") or p.get("summary") or ""))
+    res.sort(key=lambda n: n.puntos, reverse=True)
+    return res[:int(cfg.get("max", 15))]
+
+
 def _texto_html(s: str | None) -> str:
     return html.unescape(_ETIQUETA.sub(" ", s or ""))
 
@@ -142,6 +189,10 @@ def _tareas(fuentes: dict) -> list[tuple[str, Callable[[], list[Noticia]]]]:
         t.append(("github_busqueda", lambda d, g: github_busqueda(fuentes["github_busqueda"], d, g)))
     if fuentes.get("hn"):
         t.append(("hn", lambda d, g: hn(fuentes["hn"], d, g)))
+    for cuenta in (fuentes.get("bluesky") or {}).get("cuentas", []):
+        t.append((f"bluesky/{cuenta}", lambda d, g, c=cuenta: bluesky({"cuentas": [c]}, d, g)))
+    if fuentes.get("hf_papers"):
+        t.append(("hf_papers", lambda d, g: hf_papers(fuentes["hf_papers"], d, g)))
     for url in fuentes.get("rss", []):
         t.append((f"rss/{url}", lambda d, g, u=url: rss([u], d, g)))
     return t

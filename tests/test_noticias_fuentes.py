@@ -111,3 +111,56 @@ def test_titulo_con_version_npm_no_parece_correo():
         {"title": "Released @scope/sdk@1.2.3", "url": "https://e.com/x", "points": 9,
          "created_at": "2026-11-27T03:00:00Z", "objectID": "9"}]}).encode())
     assert not _PARECE_CORREO.search(r[0].titulo)
+
+
+
+def test_bluesky_enlace_externo_sin_reposts_ni_viejos():
+    vistas = []
+    r = fuentes.bluesky({"cuentas": ["simonwillison.net"]}, DESDE,
+                        lambda u, c: vistas.append(u) or leer("bluesky.json"))
+    assert vistas == ["https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed"
+                      "?actor=simonwillison.net&limit=30&filter=posts_no_replies"]
+    assert [n.titulo for n in r] == ["Local LLMs in 2026", "Un post sin enlace con dos líneas"]
+    assert r[0].url == "https://simonwillison.net/2026/Nov/27/local-llms/" and r[0].puntos == 150
+    assert r[0].fuente == "bluesky/simonwillison.net"
+    assert r[1].url == "https://bsky.app/profile/simonwillison.net/post/3bbb"
+
+
+def test_hf_papers_votos_ventana_y_orden():
+    vistas = []
+    r = fuentes.hf_papers({"min_votos": 10, "max": 15}, DESDE, lambda u, c: vistas.append(u) or leer("hf_papers.json"))
+    assert vistas == ["https://huggingface.co/api/daily_papers?limit=50"]
+    assert [n.titulo for n in r] == ["Tiny Model Beats Big", "Sin resumen IA"]
+    assert r[0].url == "https://huggingface.co/papers/2611.00001" and r[0].texto == "Resumen IA"
+    assert r[1].texto == "Solo summary" and r[0].fuente == "hf_papers"
+
+
+def test_hf_papers_respeta_max():
+    r = fuentes.hf_papers({"min_votos": 0, "max": 1}, DESDE, get_fijo("hf_papers.json"))
+    assert len(r) == 1 and r[0].puntos == 40
+
+
+def test_recolectar_incluye_bluesky_y_hf():
+    def get(url, cab):
+        return leer("bluesky.json") if "bsky" in url else leer("hf_papers.json")
+    cfg = {"fuentes": {"bluesky": {"cuentas": ["simonwillison.net"]}, "hf_papers": {"min_votos": 10, "max": 15}}}
+    items, errores = fuentes.recolectar(cfg, DESDE, get)
+    assert errores == [] and {n.fuente for n in items} == {"bluesky/simonwillison.net", "hf_papers"}
+
+
+
+def test_http_get_descomprime_gzip(monkeypatch):
+    import gzip
+    import io
+
+    class Resp(io.BytesIO):
+        headers = {"Content-Encoding": "gzip"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(fuentes.urllib.request, "urlopen", lambda req, timeout: Resp(gzip.compress(b"<rss/>")))
+    assert fuentes.http_get("https://x/feed", {}) == b"<rss/>"
