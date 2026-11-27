@@ -8,7 +8,7 @@
  "max_importantes_wiki": 5,
  "relacion": "indice",
  "modelos_resumen": [
-  "google/gemma-4-31b-it:free",
+  "google/gemma-4-31b-it",
   "google/gemma-4-26b-a4b-it:free"
  ],
  "modelo_local": "gemma4-64k",

@@ -110,13 +110,14 @@ llenarse de ruido.
    - el resumen del día: 5-10 puntos con su enlace;
    - para cada noticia, una `clase` (`normal` o `muy_importante`) y un `motivo` corto.
 
-   Cadena de modelos en `config/noticias.json`: `google/gemma-4-31b-it:free`, luego
-   `nvidia/nemotron-3.5-super-vl:free` y, como último recurso, el modelo local. El local es el único
+   Cadena de modelos en `config/noticias.json` (ver el cambio del 27-nov más abajo):
+   `google/gemma-4-31b-it`, luego `google/gemma-4-26b-a4b-it:free` y, como último recurso, el modelo local. El local es el único
    que usa GPU y solo corre si la compuerta lo permite. Se reutilizan la clave y las barreras de
    `asistente/openrouter.py` (filtro de secretos y de texto con forma de correo). Si OpenRouter
-   rechaza o limita, se pasa al siguiente modelo. La cuenta tiene crédito comprado (10 €, 27-nov),
-   así que rige el límite ampliado de los modelos gratis (unas 1000 peticiones al día, a confirmar);
-   con 1-2 llamadas al día sobra. No se usan modelos de pago.
+   rechaza o limita, se pasa al siguiente modelo. **Cambio del 27-nov (decisión del usuario):** con su política de datos de OpenRouter solo pasan
+   los gemma de Google, y los gratuitos están limitados (429) casi siempre. Por eso la cadena es
+   `google/gemma-4-31b-it` **de pago** (0,20 $/M de entrada, 0,40 $/M de salida: unos céntimos al mes
+   con 1-2 llamadas al día), luego `google/gemma-4-26b-a4b-it:free` y, por último, el modelo local.
 3. **Llamada B: relación con la wiki (siempre local).** Recibe las noticias y el **contexto de la
    wiki** y devuelve, para cada noticia relacionada, las `paginas` de la wiki y un `motivo`. Las
    páginas que no estén en el índice se descartan. Una noticia sin páginas válidas no es relacionada.
@@ -201,8 +202,8 @@ llenarse de ruido.
 - A second-brain solo pasan las noticias muy importantes o relacionadas con algo de la wiki, si
   aportan, y con una propuesta.
 - Nada nuevo que dependa de Windows.
-- El resumen de noticias va con modelos gratis de OpenRouter (gemma-4-31b, después nemotron y por
-  último el local). La relación con la wiki y las propuestas, siempre en local.
+- El resumen de noticias va con OpenRouter: gemma-4-31b de pago (cambio del 27-nov), después
+  gemma-4-26b gratis y, por último, el local. La relación con la wiki y las propuestas, siempre en local.
 - Primero el plan 3. La separación de la cola de GPU se aplaza y se hará al portar a Arch.
 
 ## Llamadas del diseñador (corregibles)
