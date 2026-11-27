@@ -105,15 +105,12 @@ def _cuota_ok(cfg: dict) -> tuple[bool, str]:
 
 
 def _dia_de_inicio(est: dict) -> date | None:
-    """Día en que empezó la tarea: el de la marca "en curso" o, si no, el del primer intento."""
+    """Día en que empezó la ejecución en curso (su marca); None si no hay marca."""
     marca = est.get("en_curso")
-    for valor in ((marca or {}).get("desde") if isinstance(marca, dict) else None,
-                  est.get("primer_intento")):
-        try:
-            return datetime.fromisoformat(valor).date()
-        except (TypeError, ValueError):
-            continue
-    return None
+    try:
+        return datetime.fromisoformat(marca["desde"]).date()
+    except (TypeError, KeyError, ValueError):
+        return None
 
 
 def marcar_hecho(tarea: str, ahora: datetime | None = None) -> None:
@@ -122,8 +119,7 @@ def marcar_hecho(tarea: str, ahora: datetime | None = None) -> None:
     clave = f"compuerta_{tarea}"
     previo = leer_json(clave, {})
     previo = previo if isinstance(previo, dict) else {}
-    dia = _dia_de_inicio(previo) if previo.get("fecha") else None
-    est = _estado_de_hoy(previo, dia or ahora.date())
+    est = _estado_de_hoy(previo, _dia_de_inicio(previo) or ahora.date())
     est.pop("en_curso", None)
     est["hecho"] = True
     escribir_json(clave, est)

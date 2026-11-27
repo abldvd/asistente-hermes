@@ -29,6 +29,8 @@ TAREA_RESUMEN, TAREA_WIKI = "noticias", "noticias-wiki"
 NOMBRE_DIA = "noticias_dia"
 MAX_MENSAJE = 3500
 MAX_PUNTOS = 10
+# Hermes corta los script de cron a los 3600 s: A + B + 3 propuestas en el peor caso deben caber.
+TIMEOUT_A, TIMEOUT_B, TIMEOUT_C = 600, 300, 300
 
 ESQUEMA_A = {"type": "object", "required": ["puntos", "clases"], "properties": {
     "puntos": {"type": "array", "items": {"type": "object", "required": ["texto", "ids"], "properties": {
@@ -137,7 +139,8 @@ def resumir(items: list[Noticia], previos: list[str], cfg: dict, openrouter: Ope
     if local is not None:
         try:
             datos = local(cfg["ollama_url"], cfg["modelo_local"],
-                          [{"role": "system", "content": _SISTEMA_A}, {"role": "user", "content": usuario}], ESQUEMA_A)
+                          [{"role": "system", "content": _SISTEMA_A}, {"role": "user", "content": usuario}], ESQUEMA_A,
+                          timeout_s=TIMEOUT_A)
             return _validar_a(datos, ids)
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -148,7 +151,8 @@ def relacionar(items: list[Noticia], paginas: list[wiki.Pagina], cfg: dict, loca
     lista = "\n".join(f"- {p.ruta} — {p.titulo}: {p.descripcion}" for p in paginas)
     datos = local(cfg["ollama_url"], cfg["modelo_local"], [
         {"role": "system", "content": _SISTEMA_B},
-        {"role": "user", "content": f"Páginas de la wiki:\n{lista}\n\n{_lote(items)}"}], ESQUEMA_B)
+        {"role": "user", "content": f"Páginas de la wiki:\n{lista}\n\n{_lote(items)}"}], ESQUEMA_B,
+        timeout_s=TIMEOUT_B)
     ids = {n.id for n in items}
     res = {}
     for r in datos.get("relaciones") or []:
@@ -163,7 +167,8 @@ def relacionar(items: list[Noticia], paginas: list[wiki.Pagina], cfg: dict, loca
 def proponer(item: Noticia, ruta: str, texto_pagina: str, cfg: dict, local: Local) -> str | None:
     datos = local(cfg["ollama_url"], cfg["modelo_local"], [
         {"role": "system", "content": _SISTEMA_C},
-        {"role": "user", "content": f"Página {ruta}:\n{texto_pagina}\n\n{_lote([item])}"}], ESQUEMA_C)
+        {"role": "user", "content": f"Página {ruta}:\n{texto_pagina}\n\n{_lote([item])}"}], ESQUEMA_C,
+        timeout_s=TIMEOUT_C)
     propuesta = " ".join(str(datos.get("propuesta", "")).split())
     return propuesta[:500] if datos.get("aporta") is True and propuesta else None
 
@@ -261,16 +266,16 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
     hist = leer_json(filtro.NOMBRE, {})
     hist = hist if isinstance(hist, dict) else {}
     if dia["items"] is None:
-        desde = ahora - timedelta(hours=cfg["ventana_max_h"])
-        if hist.get("ultima_recogida"):
-            desde = max(desde, datetime.fromisoformat(hist["ultima_recogida"]))
-        items, errores = deps.recolectar(cfg, desde)
+        # Siempre la ventana completa: el historial (30 días) quita lo ya visto, y una fuente caída
+        # un día recupera lo suyo al siguiente.
+        items, errores = deps.recolectar(cfg, ahora - timedelta(hours=cfg["ventana_max_h"]))
+        if not items and errores:
+            deps.terminar(TAREA_RESUMEN)  # sin red o todas las fuentes caídas: no es un día vacío
+            return None
         items = filtro.nuevas(items, hist, hoy, repos)
         palabras = list(cfg.get("temas", [])) + (wiki.palabras_wiki(wiki.leer_indice(vault)) if vault else [])
         items = filtro.prefiltrar(items, palabras, cfg["max_items"])
         dia.update(items=[n.a_dict() for n in items], errores=errores)
-        hist["ultima_recogida"] = ahora.isoformat()
-        escribir_json(filtro.NOMBRE, hist)
         escribir_json(NOMBRE_DIA, dia)
     items = [Noticia.de_dict(d) for d in dia["items"]]
     if not items:
@@ -287,12 +292,17 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
             return f"⏭️ Noticias de hoy sin resumen: {motivos}"
         if decision == "EJECUTAR":
             res = resumir(items, previos, cfg, None, deps.local)
+            if res is None:
+                deps.terminar(TAREA_RESUMEN)
+                if not dia.get("aviso_resumen"):  # un aviso al día; se sigue reintentando
+                    dia["aviso_resumen"] = True
+                    return ("⚠️ Noticias: ni OpenRouter ni el modelo local dieron un resumen válido; "
+                            "lo reintento cada media hora.")
+                return None
         if res is None:
             deps.terminar(TAREA_RESUMEN)
             return None
-    hist = filtro.registrar(items, hist, hoy, cfg["historial_dias"], repos)
-    hist["ultima_recogida"] = leer_json(filtro.NOMBRE, {}).get("ultima_recogida", ahora.isoformat())
-    escribir_json(filtro.NOMBRE, hist)
+    escribir_json(filtro.NOMBRE, filtro.registrar(items, hist, hoy, cfg["historial_dias"], repos))
     dia["resumen"] = res
     _escribir_informe(deps, hoy, items, dia)
     deps.marcar_hecho(TAREA_RESUMEN)
@@ -358,7 +368,14 @@ def ejecutar(ahora: datetime, deps: Deps | None = None) -> str:
                 if texto:
                     partes.append(texto)
         if dia["resumen"] is not None and not dia["wiki_hecho"]:
-            partes.append(_paso_wiki(ahora, cfg, deps, dia, vault))
+            try:
+                partes.append(_paso_wiki(ahora, cfg, deps, dia, vault))
+            except Exception as e:  # el resumen ya salió: no perderlo por un fallo del modelo local
+                deps.terminar(TAREA_WIKI)
+                if not dia.get("aviso_wiki"):
+                    dia["aviso_wiki"] = True
+                    partes.append(f"⚠️ Propuestas de noticias: {type(e).__name__}: {str(e)[:120]}; "
+                                  "lo reintento más tarde.")
     finally:
         escribir_json(NOMBRE_DIA, dia)
     return "\n\n".join(p for p in partes if p)

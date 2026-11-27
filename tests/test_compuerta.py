@@ -100,11 +100,12 @@ def test_hecho_tras_medianoche_marca_el_dia_de_inicio():
     assert est["fecha"] == "2026-11-16" and est["hecho"] is True and "en_curso" not in est
 
 
-def test_hecho_tras_medianoche_con_primer_intento():
-    escribir_json("compuerta_t", {"fecha": "2026-11-16", "primer_intento": "2026-11-16T22:00:00",
-                                  "hecho": False, "saltado": False})
-    compuerta.marcar_hecho("t", datetime(2026, 11, 17, 0, 20))
-    assert leer_json("compuerta_t", {})["fecha"] == "2026-11-16"
+def test_hecho_sin_marca_con_estado_de_ayer_marca_hoy():
+    escribir_json("compuerta_t", {"fecha": "2026-11-26", "primer_intento": "2026-11-26T08:00:00",
+                                  "hecho": True, "saltado": False})
+    compuerta.marcar_hecho("t", datetime(2026, 11, 27, 9, 0))
+    est = leer_json("compuerta_t", {})
+    assert est["fecha"] == "2026-11-27" and est["hecho"] is True
 
 
 def test_ejecutar_deja_marca_en_curso(monkeypatch):

@@ -231,7 +231,9 @@ def test_sin_seleccion_no_escribe_inbox(tmp_path):
 
 def test_lote_vacio_silencio_y_hecho(tmp_path):
     f = Falso(tmp_path, items=[])
-    assert proceso.ejecutar(AHORA, f.deps()) == ""
+    d = f.deps()
+    d.recolectar = lambda cfg, desde: ([], [])  # fuentes bien, nada nuevo
+    assert proceso.ejecutar(AHORA, d) == ""
     assert {"noticias", "noticias-wiki"} <= set(f.hechos) and f.prompts_or == []
 
 
@@ -288,3 +290,61 @@ def test_main_error_inesperado_avisa_y_libera(monkeypatch, capsys):
     assert proceso.main() == 0
     assert "⚠️ Noticias: RuntimeError: boom" in capsys.readouterr().out
     assert set(vistos) == {"noticias", "noticias-wiki"}
+
+
+
+def test_fallo_en_wiki_no_pierde_el_resumen(tmp_path):
+    f = Falso(tmp_path)
+    original = f._local
+
+    def local(url, modelo, mensajes, esquema, timeout_s=900):
+        if esquema is proceso.ESQUEMA_B:
+            raise OSError("ollama caído")
+        return original(url, modelo, mensajes, esquema, timeout_s)
+
+    f._local = local
+    r = proceso.ejecutar(AHORA, f.deps())
+    assert r.startswith("📰") and "⚠️" in r and "ollama caído" in r
+    assert "noticias-wiki" in f.terminados and "noticias-wiki" not in f.hechos
+    r2 = proceso.ejecutar(AHORA.replace(hour=10), f.deps())
+    assert r2 == ""  # el aviso sale una vez al día
+
+
+def test_resumen_imposible_avisa_una_vez(tmp_path):
+    f = Falso(tmp_path, openrouter_ok=False)
+    f.resumen_local = json.dumps({"puntos": [], "clases": []})
+    r = proceso.ejecutar(AHORA, f.deps())
+    assert r.startswith("⚠️ Noticias") and "noticias" in f.terminados
+    assert proceso.ejecutar(AHORA.replace(hour=10), f.deps()) == ""
+
+
+def test_todas_las_fuentes_caidas_reintenta(tmp_path):
+    f = Falso(tmp_path, items=[])
+    d = f.deps()
+    d.recolectar = lambda cfg, desde: ([], ["hn: URLError", "github: URLError"])
+    assert proceso.ejecutar(AHORA, d) == ""
+    assert f.hechos == [] and leer_json("noticias_dia", {})["items"] is None
+    f.items = [noti(0, "Modelo X de 8B")]
+    assert proceso.ejecutar(AHORA.replace(hour=10), f.deps()).startswith("📰")
+
+
+def test_ventana_siempre_de_48h(tmp_path):
+    f = Falso(tmp_path)
+    desdes = []
+    d = f.deps()
+    d.recolectar = lambda cfg, desde: desdes.append(desde) or ([noti(0, "A")], [])
+    proceso.ejecutar(AHORA, d)
+    proceso.ejecutar(datetime(2026, 11, 28, 9, 0, tzinfo=Z), d)
+    assert desdes[1] == datetime(2026, 11, 26, 9, 0, tzinfo=Z)
+
+
+
+def test_peor_caso_cabe_en_el_timeout_de_hermes(tmp_path):
+    f = Falso(tmp_path, openrouter_ok=False)
+    tiempos = []
+    original = f._local
+    f._local = lambda url, modelo, mensajes, esquema, timeout_s=900: tiempos.append(timeout_s) or original(
+        url, modelo, mensajes, esquema, timeout_s)
+    proceso.ejecutar(AHORA, f.deps())
+    peor = tiempos[0] + tiempos[1] + 3 * tiempos[-1]  # A + B + 3 propuestas
+    assert peor + 180 < 3600

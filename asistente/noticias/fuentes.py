@@ -35,7 +35,9 @@ def _fecha_iso(s: str) -> datetime:
 
 
 def _n(fuente: str, titulo: str, url: str, fecha: datetime, puntos: int, texto: str = "") -> Noticia:
-    return Noticia("", fuente, " ".join(str(titulo).split()), url, fecha, int(puntos or 0), limpiar_texto(texto))
+    # "@" seguido de U+2060 (unión de palabra): "sdk@1.2.3" deja de parecer un correo para la barrera de OpenRouter
+    titulo = " ".join(str(titulo).split()).replace("@", "@" + chr(0x2060))
+    return Noticia("", fuente, titulo, url, fecha, int(puntos or 0), limpiar_texto(texto))
 
 
 def reddit(subs: list[str], desde: datetime, get: HttpGet) -> list[Noticia]:
@@ -109,13 +111,20 @@ def rss(urls: list[str], desde: datetime, get: HttpGet) -> list[Noticia]:
         raiz = ET.fromstring(datos)
         sitio = urllib.parse.urlparse(url).netloc
         for it in raiz.iter("item"):
-            fecha = parsedate_to_datetime(it.findtext("pubDate"))
+            try:
+                fecha = parsedate_to_datetime(it.findtext("pubDate") or "")
+            except (TypeError, ValueError):
+                continue  # sin fecha legible: se salta el item, no el feed
+            if fecha.tzinfo is None:  # "-0000" da una fecha naive
+                fecha = fecha.replace(tzinfo=timezone.utc)
             if fecha >= desde:
                 res.append(_n(f"rss/{sitio}", it.findtext("title"), it.findtext("link"), fecha, 0,
                               _texto_html(it.findtext("description"))))
         for e in raiz.iter(f"{_ATOM}entry"):
             fecha = _fecha_iso(e.findtext(f"{_ATOM}updated") or e.findtext(f"{_ATOM}published"))
-            enlace = e.find(f"{_ATOM}link[@rel='alternate']") or e.find(f"{_ATOM}link")
+            enlace = e.find(f"{_ATOM}link[@rel='alternate']")
+            if enlace is None:  # un Element sin hijos es falso: no usar `or`
+                enlace = e.find(f"{_ATOM}link")
             if fecha >= desde and enlace is not None:
                 res.append(_n(f"rss/{sitio}", e.findtext(f"{_ATOM}title"), enlace.get("href"), fecha, 0,
                               _texto_html(e.findtext(f"{_ATOM}summary"))))

@@ -87,3 +87,27 @@ def test_rss_con_entidades_se_rechaza():
     bomba = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss><channel><item><title>&a;</title></item></channel></rss>'
     items, errores = fuentes.recolectar({"fuentes": {"rss": ["https://x/feed"]}}, DESDE, lambda u, c: bomba)
     assert items == [] and "DOCTYPE" in errores[0]
+
+
+
+def test_atom_prefiere_alternate_aunque_self_vaya_primero():
+    xml = b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title>' \
+          b'<link rel="self" href="https://e.com/self.xml"/><link rel="alternate" href="https://e.com/post"/>' \
+          b'<updated>2026-11-27T02:00:00Z</updated></entry></feed>'
+    assert fuentes.rss(["https://e.com/f"], DESDE, lambda u, c: xml)[0].url == "https://e.com/post"
+
+
+def test_rss_fecha_menos_cero_y_sin_fecha():
+    xml = b'<?xml version="1.0"?><rss><channel>' \
+          b'<item><title>A</title><link>https://e.com/a</link><pubDate>Fri, 27 Nov 2026 07:00:00 -0000</pubDate></item>' \
+          b'<item><title>B</title><link>https://e.com/b</link></item></channel></rss>'
+    r = fuentes.rss(["https://e.com/f"], DESDE, lambda u, c: xml)
+    assert [n.titulo for n in r] == ["A"] and r[0].fecha.tzinfo is not None
+
+
+def test_titulo_con_version_npm_no_parece_correo():
+    from asistente.openrouter import _PARECE_CORREO
+    r = fuentes.hn({"consultas": ["x"], "min_puntos": 0}, DESDE, lambda u, c: json.dumps({"hits": [
+        {"title": "Released @scope/sdk@1.2.3", "url": "https://e.com/x", "points": 9,
+         "created_at": "2026-11-27T03:00:00Z", "objectID": "9"}]}).encode())
+    assert not _PARECE_CORREO.search(r[0].titulo)
