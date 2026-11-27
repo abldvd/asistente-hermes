@@ -31,12 +31,7 @@
   "Hermes"
  ],
  "fuentes": {
-  "reddit": [
-   "ClaudeAI",
-   "LocalLLaMA",
-   "MachineLearning",
-   "singularity"
-  ],
+  "reddit": [],
   "github_releases": [
    "anthropics/claude-code",
    "ggml-org/llama.cpp",
