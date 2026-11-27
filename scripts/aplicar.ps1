@@ -81,6 +81,8 @@ New-Item -ItemType Directory -Force $hs | Out-Null
 Copy-Item (Join-Path $repo "scripts/cron_correo.py") (Join-Path $hs "cron_correo.py") -Force
 Copy-Item (Join-Path $repo "scripts/cron_cola_gpu.py") (Join-Path $hs "cron_cola_gpu.py") -Force
 Copy-Item (Join-Path $repo "scripts/cron_cerebro.py") (Join-Path $hs "cron_cerebro.py") -Force
+Copy-Item (Join-Path $repo "scripts/cron_empleo.py") (Join-Path $hs "cron_empleo.py") -Force
+Copy-Item (Join-Path $repo "scripts/cron_noticias.py") (Join-Path $hs "cron_noticias.py") -Force
 Write-Output "script de cron copiado"
 
 # 6. Vigía de juegos al iniciar sesión (descarga los modelos de la GPU si hay juego)

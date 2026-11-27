@@ -133,3 +133,33 @@ def test_sin_esquema_no_manda_response_format(monkeypatch, clave):
 def test_sistema_tambien_pasa_las_barreras(monkeypatch, clave):
     monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no debe llamar"))
     assert openrouter.preguntar("x", modelos=["m1"], sistema="De: a@b.com")[0] == 20
+
+
+
+def test_429_reintenta_tras_esperar(monkeypatch, clave):
+    import urllib.error
+    esperas, vistos = [], []
+    def urlopen(req, timeout):
+        vistos.append(1)
+        if len(vistos) == 1:
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+        return _ok('{"a": 1}')
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda s: esperas.append(s))
+    assert openrouter.preguntar("x", modelos=["m1"], esquema={"type": "object"}) == (0, '{"a": 1}')
+    assert len(vistos) == 2 and esperas == [openrouter.ESPERA_429_S]
+
+
+def test_429_persistente_pasa_al_siguiente(monkeypatch, clave):
+    import urllib.error
+    usados = []
+    def urlopen(req, timeout):
+        m = json.loads(req.data)["model"]
+        usados.append(m)
+        if m == "m1":
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+        return _ok("ok")
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(openrouter.time, "sleep", lambda s: None)
+    assert openrouter.preguntar("x", modelos=["m1", "m2"]) == (0, "ok")
+    assert usados == ["m1", "m1", "m2"]

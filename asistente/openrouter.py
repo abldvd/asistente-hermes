@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -26,6 +27,7 @@ _PARECE_CORREO = re.compile(
     r"[\w.+-]+@[\w-]+\.[\w.-]+"                                   # una dirección de correo
     r"|^\s*(from|to|cc|subject|de|para|asunto|remitente)\s*:",     # cabeceras de mensaje
     re.IGNORECASE | re.MULTILINE)
+ESPERA_429_S = 20  # los :free se limitan a ratos en origen ("temporarily rate-limited upstream")
 _POR_DEFECTO = ["nvidia/nemotron-3.5-super-vl:free", "baidu/ernie-5.5-flash-preview:free"]
 
 
@@ -43,10 +45,18 @@ def _clave() -> str | None:
 
 
 def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
-    req = urllib.request.Request(URL, data=json.dumps(cuerpo).encode(), headers={
-        "Authorization": f"Bearer {clave}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout_s) as r:
-        return json.load(r)["choices"][0]["message"]["content"]
+    """Una petición; ante un 429 espera ESPERA_429_S y reintenta una vez."""
+    for intento in range(2):
+        req = urllib.request.Request(URL, data=json.dumps(cuerpo).encode(), headers={
+            "Authorization": f"Bearer {clave}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as r:
+                return json.load(r)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or intento == 1:
+                raise
+            time.sleep(ESPERA_429_S)
+    raise AssertionError("inalcanzable")
 
 
 def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 150,
