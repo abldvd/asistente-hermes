@@ -64,6 +64,24 @@ def _padre_de(pid: int) -> int | None:
     return int(salida) if salida.isdigit() else None
 
 
+def padres_de_salida(texto: str) -> dict[int, int]:
+    """Lineas 'pid ppid' -> {pid: ppid}; ignora lo que no encaje."""
+    res: dict[int, int] = {}
+    for linea in texto.splitlines():
+        p = linea.split()
+        if len(p) == 2 and p[0].isdigit() and p[1].isdigit():
+            res[int(p[0])] = int(p[1])
+    return res
+
+
+def _padres_llama_server() -> dict[int, int]:
+    # una sola consulta para todos (antes, una por PID con PowerShell: con el PC cargado fallaba)
+    salida = _ejecutar(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\" | "
+                        "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], timeout=20)
+    return padres_de_salida(salida)
+
+
 def _nombres() -> dict[int, str]:
     return {int(f[1]): f[0] for f in juego._tasklist() if len(f) > 1 and f[1].isdigit()}
 
@@ -94,9 +112,17 @@ def ocupantes(procesos: dict[int, str], gpu_3d: int | None, vram_mb: dict[int, i
     `esperando`: modelos de peticiones locales que Ollama tiene en cola (según el relevo)."""
     cola = cfg.get("cola_gpu", {})
     res: list[Ocupante] = []
-    runners = {pid for pid, n in procesos.items()
-               if n.lower() == "llama-server.exe"
-               and procesos.get((padres or {}).get(pid, -1), "").lower() == "ollama.exe"}
+    padres = padres or {}
+    ollama_vivo = any(n.lower() == "ollama.exe" for n in procesos.values())
+
+    def _es_runner(pid: int) -> bool:
+        if pid not in padres:
+            # padre desconocido (la consulta falla con el PC cargado): si Ollama tiene un modelo
+            # en memoria, este llama-server es casi seguro su runner; pausar por error corta Whisper.
+            return ollama_vivo and bool(modelos_ollama)
+        return procesos.get(padres[pid], "").lower() == "ollama.exe"
+
+    runners = {pid for pid, n in procesos.items() if n.lower() == "llama-server.exe" and _es_runner(pid)}
     procesos = {pid: n for pid, n in procesos.items() if pid not in runners}
     nombres_l = {n.lower() for n in procesos.values()}
     # 1. juegos
@@ -161,13 +187,11 @@ def _modelos_ollama() -> list[str]:
 def ocupantes_ahora(cfg: dict) -> list[Ocupante]:
     cola = cfg.get("cola_gpu", {})
     procesos = _nombres()
-    padres = {}
-    for pid, n in procesos.items():
-        if n.lower() == "llama-server.exe":
-            padre = _padre_de(pid)
-            if padre is not None:
-                padres[pid] = padre
+    padres = _padres_llama_server() if any(
+        n.lower() == "llama-server.exe" for n in procesos.values()) else {}
     de_cola = pids_cola(cola.get("puerto_whisper", 9000))
+    for puerto in cola.get("puertos_whisper_prueba", []):
+        de_cola.update(pids_cola(puerto))
     csv_3d = _ejecutar(["typeperf", _CONTADOR_3D, "-sc", "1"]).strip()
     gpu_3d = juego.gpu_ajena_de_csv(csv_3d, de_cola | juego.pids_ollama())
     vram = vram_por_pid_de_csv(_ejecutar(["typeperf", _CONTADOR_VRAM, "-sc", "1"]).strip())

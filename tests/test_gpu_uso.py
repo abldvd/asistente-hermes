@@ -43,6 +43,23 @@ def test_runner_de_ollama_no_es_proyecto():
     assert r == []
 
 
+def test_runner_sin_padre_conocido_con_modelo_cargado_no_es_proyecto():
+    # la consulta del padre fallo (PC cargado) pero Ollama tiene un modelo en memoria: es su runner
+    procesos = {5360: "ollama.exe", 3452: "llama-server.exe"}
+    r = gpu_uso.ocupantes(procesos, 0, {3452: 9000}, ["gemma4:12b"], CFG, set(), padres={})
+    assert r == []
+
+
+def test_llama_server_de_otro_padre_con_modelo_cargado_es_proyecto():
+    procesos = {5360: "ollama.exe", 10: "explorer.exe", 60: "llama-server.exe"}
+    r = gpu_uso.ocupantes(procesos, 0, {60: 9000}, ["gemma4:12b"], CFG, set(), padres={60: 10})
+    assert r == [Ocupante("proyecto", "llama-server.exe")]
+
+
+def test_padres_de_salida():
+    assert gpu_uso.padres_de_salida("3452 5360\r\n 60 10 \n\nbasura\n") == {3452: 5360, 60: 10}
+
+
 def test_llama_server_independiente_con_padres_es_proyecto():
     r = gpu_uso.ocupantes({10: "explorer.exe", 60: "llama-server.exe"}, 0, {60: 9000}, [], CFG, set(),
                           padres={60: 10})
