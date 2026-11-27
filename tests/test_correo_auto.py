@@ -117,3 +117,15 @@ def test_la_cuenta_de_la_sugerencia_es_la_del_correo(entorno):
 def test_correo_diario_ya_no_tiene_cli():
     from asistente import correo_diario
     assert not hasattr(correo_diario, "main")
+
+
+def test_correo_no_deja_en_curso(monkeypatch):
+    from asistente import compuerta
+    from asistente.correo_diario import TAREA
+    monkeypatch.setattr(compuerta, "cargar_config",
+                        lambda: {"juegos": [], "umbral_gpu": 50, "retraso_max_h": 4})
+    monkeypatch.setattr(compuerta, "_hay_juego_ahora", lambda cfg: False)
+    monkeypatch.setattr(correo_auto, "recolectar_todo", lambda ahora: ([], None))
+    monkeypatch.setattr(correo_auto, "cerrar_lote", lambda: None)
+    correo_auto.ejecutar_seguro(datetime(2026, 11, 27, 9, 0))
+    assert "en_curso" not in correo_auto.leer_json(f"compuerta_{TAREA}", {})

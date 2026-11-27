@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime
 from typing import Callable
 
-from asistente.compuerta import consultar
+from asistente.compuerta import consultar, terminar
 from asistente.correo_diario import TAREA, cerrar_lote, formatear_lote, recolectar_todo
 from asistente.estado import escribir_json, leer_json
 from asistente.google.calendario import _dt
@@ -143,6 +143,8 @@ def ejecutar_seguro(ahora: datetime) -> str:
         return ejecutar(ahora)
     except Exception as e:
         return _aviso_fallo(f"{type(e).__name__}: {str(e)[:120]}", ahora)
+    finally:
+        terminar(TAREA)  # corre cada media hora y no marca hecho: sin marca "en curso" colgada
 
 
 def main() -> int:
