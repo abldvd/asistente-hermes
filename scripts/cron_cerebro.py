@@ -24,6 +24,8 @@ def main() -> int:
     cerebro = [str(python), "-m", "cerebro", "--vault", str(vault)]
     ingest = subprocess.run([*cerebro, "ingest", "--local"], cwd=repo, check=False)
     lint = subprocess.run([*cerebro, "lint"], cwd=repo, check=False)
+    # Portadas de proyecto con revisor ZDR; su fallo no detiene el refresco de qmd ni cambia el código.
+    subprocess.run([*cerebro, "revisar"], cwd=repo, check=False)
     qmd = datos / "node_modules" / "@tobilu" / "qmd" / "bin" / "qmd"
     cfg = datos / "completo"
     env = {**os.environ, "QMD_CONFIG_DIR": str(cfg), "INDEX_PATH": str(cfg / "index.sqlite")}
