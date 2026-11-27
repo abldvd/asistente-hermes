@@ -70,7 +70,7 @@ def test_confirmar_numero_inexistente(cal):
 
 def test_descartar(cal):
     sugerencias.agregar([_s()], AHORA)
-    sugerencias.descartar(1)
+    sugerencias.descartar(1, AHORA)
     assert sugerencias.listar(AHORA) == [] and cal["creados"] == []
 
 
