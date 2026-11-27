@@ -3,6 +3,7 @@
  "umbral_semana": 90,
  "retraso_bloque_min": 30, "retraso_max_h": 4, "en_curso_max_h": 3,
  "ruta_uso": "~/.claude/uso-5h.json",
+ "empleo": {"dir": "E:/job-hunter", "desde": "08:00", "max_lineas": 5, "timeout_s": 3300},
  "cola_gpu": {"puerto_whisper": 9000, "puertos_whisper_prueba": [19001, 19002], "vram_umbral_mb": 2048, "reanudar_min": 3, "resumen_h": 4,
   "modelos_cola": ["gemma4:12b"], "proyectos": ["llama-server.exe"],
   "ignorar_vram": ["dwm.exe", "explorer.exe", "ollama.exe", "ollama app.exe"],
