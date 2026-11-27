@@ -3,7 +3,7 @@ secretos/
 estado/
 .venv/
 __pycache__/
-noticias/
+/noticias/
 .superpowers/
 .pytest_cache/
 *.key

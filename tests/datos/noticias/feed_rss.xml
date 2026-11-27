@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Blog</title>
+<item><title>Nuevo modelo abierto</title><link>https://blog.example/modelo</link><pubDate>Fri, 27 Nov 2026 07:00:00 GMT</pubDate><description>&lt;p&gt;Descripción&lt;/p&gt;</description></item>
+<item><title>Antiguo</title><link>https://blog.example/viejo</link><pubDate>Mon, 02 Nov 2026 07:00:00 GMT</pubDate></item>
+</channel></rss>
