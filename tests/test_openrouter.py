@@ -79,3 +79,57 @@ def test_prompt_file_solo_desde_su_carpeta(monkeypatch, capsys):
     monkeypatch.setattr(openrouter, "preguntar", lambda p: pytest.fail("no debe llamar"))
     assert openrouter.main(["--prompt-file", str(d / "p.txt")]) == 20
     assert "openrouter" in capsys.readouterr().out
+
+
+
+def _ok(contenido):
+    return _Resp(json.dumps({"choices": [{"message": {"content": contenido}}]}).encode())
+
+
+def test_esquema_envia_response_format_y_sistema(monkeypatch, clave):
+    enviados = []
+    def urlopen(req, timeout):
+        enviados.append(json.loads(req.data))
+        return _ok('{"a": 1}')
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    esquema = {"type": "object"}
+    assert openrouter.preguntar("x", modelos=["m1"], sistema="S", esquema=esquema) == (0, '{"a": 1}')
+    c = enviados[0]
+    assert c["response_format"]["json_schema"]["schema"] == esquema
+    assert c["messages"][0] == {"role": "system", "content": "S"}
+
+
+def test_respuesta_no_json_pasa_al_siguiente_modelo(monkeypatch, clave):
+    def urlopen(req, timeout):
+        return _ok("hola" if json.loads(req.data)["model"] == "m1" else '{"a":1}')
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    assert openrouter.preguntar("x", modelos=["m1", "m2"], esquema={"type": "object"}) == (0, '{"a":1}')
+
+
+def test_400_por_response_format_reintenta_sin_el(monkeypatch, clave):
+    import urllib.error
+    vistos = []
+    def urlopen(req, timeout):
+        c = json.loads(req.data)
+        vistos.append("response_format" in c)
+        if "response_format" in c:
+            raise urllib.error.HTTPError(req.full_url, 400, "bad request", {}, None)
+        return _ok('{"a": 1}')
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    assert openrouter.preguntar("x", modelos=["m1"], esquema={"type": "object"}) == (0, '{"a": 1}')
+    assert vistos == [True, False]
+
+
+def test_sin_esquema_no_manda_response_format(monkeypatch, clave):
+    enviados = []
+    def urlopen(req, timeout):
+        enviados.append(json.loads(req.data))
+        return _ok("texto libre")
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
+    assert openrouter.preguntar("x", modelos=["m1"]) == (0, "texto libre")
+    assert "response_format" not in enviados[0]
+
+
+def test_sistema_tambien_pasa_las_barreras(monkeypatch, clave):
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no debe llamar"))
+    assert openrouter.preguntar("x", modelos=["m1"], sistema="De: a@b.com")[0] == 20

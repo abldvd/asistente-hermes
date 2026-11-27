@@ -1,0 +1,80 @@
+{
+ "desde": "08:30",
+ "ventana_max_h": 48,
+ "max_items": 60,
+ "historial_dias": 30,
+ "titulares_previos_dias": 3,
+ "max_propuestas": 3,
+ "max_importantes_wiki": 5,
+ "relacion": "indice",
+ "modelos_resumen": [
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free"
+ ],
+ "modelo_local": "gemma4-64k",
+ "ollama_url": "http://127.0.0.1:11434/api/chat",
+ "temas": [
+  "Claude Code",
+  "Claude",
+  "Anthropic",
+  "MCP",
+  "skills",
+  "hooks",
+  "agentes",
+  "agent",
+  "LLM local",
+  "llama.cpp",
+  "Ollama",
+  "GGUF",
+  "cuantización",
+  "quantization",
+  "Hermes"
+ ],
+ "fuentes": {
+  "reddit": [],
+  "github_releases": [
+   "anthropics/claude-code",
+   "ggml-org/llama.cpp",
+   "ollama/ollama",
+   "NousResearch/hermes-agent"
+  ],
+  "github_busqueda": {
+   "q": "llm OR agent OR mcp",
+   "dias": 7,
+   "min_estrellas": 200,
+   "max": 15
+  },
+  "hn": {
+   "consultas": [
+    "Claude Code",
+    "LLM",
+    "local model",
+    "Anthropic"
+   ],
+   "min_puntos": 50
+  },
+  "rss": [
+   "https://openai.com/news/rss.xml",
+   "https://deepmind.google/blog/rss.xml",
+   "https://huggingface.co/blog/feed.xml",
+   "https://simonwillison.net/atom/everything/",
+   "https://lobste.rs/t/ai.rss"
+  ],
+  "bluesky": {
+   "cuentas": [
+    "simonwillison.net",
+    "karpathy.bsky.social",
+    "natolambert.bsky.social",
+    "emollick.bsky.social",
+    "swyx.io",
+    "hf.co",
+    "clem.hf.co",
+    "julien-c.hf.co"
+   ]
+  },
+  "hf_papers": {
+   "min_votos": 10,
+   "max": 15
+  }
+ }
+}
