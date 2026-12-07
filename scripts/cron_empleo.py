@@ -1,4 +1,4 @@
-"""Cron empleo en modo --no-agent (aplicar.ps1 lo copia a la carpeta scripts de Hermes).
+"""Cron empleo en modo --no-agent.
 
 Su salida se entrega tal cual por Telegram; vacía = silencio.
 """

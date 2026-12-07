@@ -41,26 +41,26 @@ metadata:
 
 ## Parodia de un libro
 
-1. **Dividir:** `vs.py importar --libro RUTA --carpeta PROYECTO`. Enseña el índice (número, título, palabras) y espera la confirmación. Si los capítulos están mal cortados, pide al usuario que te diga dónde y rehaz `indice.json` y `capitulos\` moviendo el texto con la terminal.
-2. **Resumir:** para cada `capitulos\NN.txt` → `resumenes\NN.md` (plantilla 1). Con más de 6000 palabras, trocea y fusiona.
+1. **Dividir:** `vs.py importar --libro RUTA --carpeta PROYECTO`. Enseña el índice (número, título, palabras) y espera la confirmación. Si los capítulos están mal cortados, pide al usuario que te diga dónde y rehaz `indice.json` y `capitulos/` moviendo el texto con la terminal.
+2. **Resumir:** para cada `capitulos/NN.txt` → `resumenes/NN.md` (plantilla 1). Con más de 6000 palabras, trocea y fusiona.
 3. **Biblia:** plantilla 2 con todos los resúmenes → `biblia.md`. **Enséñasela al usuario y espera su aprobación.** Si pide cambios, rehazla con sus indicaciones (o él la edita a mano).
-4. **Escribir:** para cada capítulo, plantilla 3 → `guion\NN.md`.
-   - Objetivo de palabras = 0,6 × palabras del original (mínimo 300). Si pasa de 2500, escribe en partes de unas 2500 palabras (`guion\NN-parteK.md`), pasando el final de la parte anterior, y júntalas en `guion\NN.md`.
+4. **Escribir:** para cada capítulo, plantilla 3 → `guion/NN.md`.
+   - Objetivo de palabras = 0,6 × palabras del original (mínimo 300). Si pasa de 2500, escribe en partes de unas 2500 palabras (`guion/NN-parteK.md`), pasando el final de la parte anterior, y júntalas en `guion/NN.md`.
    - Valida con las voces de la sección Reparto de la biblia.
-   - Recapitulación → `recaps\NN.md`. El capítulo siguiente la recibe.
-5. **Unir:** `vs.py unir --carpeta PROYECTO\guion --salida PROYECTO\guion-final.md`, luego `vs.py validar` sobre el resultado y `vs.py plan --guion ...`. Comprueba que el número de capítulos coincide con el índice.
+   - Recapitulación → `recaps/NN.md`. El capítulo siguiente la recibe.
+5. **Unir:** `vs.py unir --carpeta PROYECTO/guion --salida PROYECTO/guion-final.md`, luego `vs.py validar` sobre el resultado y `vs.py plan --guion ...`. Comprueba que el número de capítulos coincide con el índice.
 6. **Voces:** enseña el reparto (nombre y cómo suena) y los consejos de `expresividad.md`. Pide al usuario que cree en VoiceStudio una voz con **exactamente** cada nombre y que deje activo el motor elegido. `vs.py perfiles` te dice cuáles faltan.
 7. **Generar el audio**, cuando el usuario lo confirme:
    - `PY SKILL/scripts/llamar.py --modelo M --descargar` (libera la GPU: Ollama y VoiceStudio no caben a la vez).
-   - `vs.py renderizar --guion PROYECTO\guion-final.md --motor ID`, **con la herramienta terminal en segundo plano** (`background=true`, `notify_on_complete=true`).
+   - `vs.py renderizar --guion PROYECTO/guion-final.md --motor ID`, **con la herramienta terminal en segundo plano** (`background=true`, `notify_on_complete=true`).
    - Al terminar, da la ruta del audio (`salida`). Si se corta, `vs.py trabajos` y `vs.py reanudar --id ...`.
 
 ## Audiolibro fiel
 
 1. Dividir, como en la parodia.
 2. Reparto: resume los capítulos (plantilla 1) y saca de los resúmenes los personajes con diálogo. Propón cuáles llevan voz propia y cuáles lee el Narrador; espera la confirmación.
-3. (Opcional) Traducir, trozo a trozo, → `traducido\NN.txt`.
-4. Marcar: cada capítulo, en trozos de unas 2500 palabras cortados por párrafos (plantilla 4) → `guion\NN.md`. Después de cada trozo, `vs.py comparar --original TROZO --marcado SALIDA`. Si no es idéntico, repítelo una vez; si sigue sin serlo, usa el trozo sin marcar con `[voice:Narrador]` al principio y apúntalo como aviso.
+3. (Opcional) Traducir, trozo a trozo, → `traducido/NN.txt`.
+4. Marcar: cada capítulo, en trozos de unas 2500 palabras cortados por párrafos (plantilla 4) → `guion/NN.md`. Después de cada trozo, `vs.py comparar --original TROZO --marcado SALIDA`. Si no es idéntico, repítelo una vez; si sigue sin serlo, usa el trozo sin marcar con `[voice:Narrador]` al principio y apúntalo como aviso.
 5. Unir, voces y generar el audio, como en la parodia (pasos 5 a 7).
 
 ## Discurso o presentación

@@ -30,7 +30,7 @@ _BLOQUEO = re.compile(
 # En código propio (execute_code o python -c) ni siquiera se permite nombrar estas cosas.
 _CODIGO_PROHIBIDO = re.compile(r"asistente|importlib|__import__|secretos|secr['\"]|google|exec\(|eval\(",
                                re.IGNORECASE)
-_PYTHON_C = re.compile(r"python3?[\"']?\s+(-\w+\s+)*-c\b", re.IGNORECASE)
+_PYTHON_C = re.compile(r"python[\d.]*[\"']?\s+(-\w+\s+)*-c\b", re.IGNORECASE)
 _CONFIRMADO = re.compile(r"--conf\w*", re.IGNORECASE)  # incluye abreviaturas
 _CONFIRMAR_SUG = re.compile(r"asistente\.sugerencias\s+confirmar\s+(\d+)")
 # Una única invocación limpia de una CLI del asistente, sin encadenar ni redirigir nada.

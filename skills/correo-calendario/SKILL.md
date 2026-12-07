@@ -2,7 +2,7 @@
 name: correo-calendario
 description: "Gmail (cuentas seria y personal) y Google Calendar del usuario: buscar, resumir, etiquetar, archivar con confirmación, eventos y sugerencias. Nunca envía correo."
 version: 1.0.0
-platforms: [windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Gmail, Calendario, Correo]

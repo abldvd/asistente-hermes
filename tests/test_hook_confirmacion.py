@@ -103,6 +103,8 @@ def test_sugerencia_muestra_detalle_y_comando(monkeypatch):
     ("execute_code", {"code": "open('secr' + 'etos/x')"}),
     ("terminal", {"command": "python -c \"import importlib\""}),
     ("terminal", {"command": "python -c \"__import__('os')\""}),
+    ("terminal", {"command": "python3.12 -c \"__import__('os')\" asistente"}),
+    ("terminal", {"command": "python3 -c \"import asistente\""}),
 ])
 def test_evasiones_por_codigo_se_bloquean(tool, args):
     assert decidir(_e(tool, **args))["action"] == "block"
