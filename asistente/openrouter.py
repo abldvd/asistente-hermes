@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from asistente.claude_tope import contiene_secreto
+from asistente.secretos import contiene_secreto
 from asistente.estado import RAIZ, cargar_config, estado_dir
 from asistente.llm_json import extraer_json
 

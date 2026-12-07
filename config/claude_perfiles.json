@@ -1,2 +1,0 @@
-{"web": {"allowedTools": "WebSearch,WebFetch", "max_turns": 8, "model": "sonnet"},
- "analisis": {"allowedTools": "", "max_turns": 2, "model": "sonnet"}}

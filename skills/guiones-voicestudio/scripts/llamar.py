@@ -4,7 +4,7 @@ Cada ejecución empieza con el contexto limpio (hace de "subagente" local).
 Uso:
   llamar.py --modelo M --prompt P.txt --salida S.md [--sistema SYS.txt] [--num-ctx 32768] [--temperatura 0.8]
   llamar.py --modelo M --descargar        (libera la GPU: keep_alive 0)
-Salida JSON. Códigos: 0 ok, 20 juego abierto, 21 error.
+Salida JSON. Códigos: 0 ok, 21 error.
 """
 from __future__ import annotations
 
@@ -26,17 +26,6 @@ def _post(ruta: str, cuerpo: dict, timeout: int) -> dict:
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
-
-
-def _hay_juego() -> bool:
-    """Usa la detección del asistente si se ejecuta desde E:\\asistente-hermes; si no, no bloquea."""
-    try:
-        from asistente.juego import hay_juego, procesos_activos, gpu_para_juego
-        from asistente.estado import cargar_config
-        cfg = cargar_config()
-        return hay_juego(procesos_activos(), cfg["juegos"], gpu_para_juego(), cfg["umbral_gpu"])
-    except Exception:
-        return False
 
 
 def _salir(datos: dict, codigo: int) -> int:
@@ -61,8 +50,6 @@ def main() -> int:
             return _salir({"ok": True, "descargado": a.modelo}, 0)
         if not (a.prompt and a.salida):
             return _salir({"ok": False, "error": "faltan --prompt y --salida"}, 21)
-        if _hay_juego():
-            return _salir({"ok": False, "error": "hay un juego abierto; no cargo el modelo en la GPU"}, 20)
         mensajes = []
         if a.sistema:
             mensajes.append({"role": "system", "content": Path(a.sistema).read_text(encoding="utf-8")})

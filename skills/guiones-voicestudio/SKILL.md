@@ -17,7 +17,7 @@ metadata:
 - `PY SKILL\scripts\llamar.py --modelo M --prompt P.txt --salida S.md [--num-ctx 32768]`: una llamada aislada a Ollama. Cada capítulo va en **su propia llamada**: así el texto del libro no pasa nunca por tu contexto.
 - `PY SKILL\scripts\vs.py <subcomando>`: VoiceStudio. Subcomandos: `motores`, `importar`, `validar`, `plan`, `perfiles`, `unir`, `comparar`, `renderizar`, `trabajos`, `reanudar` (el detalle está en la cabecera del script).
 - Lee `references/expresividad.md` y `references/prompts.md` con `skill_view` antes de escribir cualquier prompt.
-- Códigos de salida de los scripts: 0 ok; 20 denegado (juego abierto, o motor activo distinto): díselo al usuario y espera, no reintentes; 21 error: enséñale el mensaje.
+- Códigos de salida de los scripts: 0 ok; 20 denegado (motor activo distinto): díselo al usuario y espera, no reintentes; 21 error: enséñale el mensaje.
 
 ## Reglas
 

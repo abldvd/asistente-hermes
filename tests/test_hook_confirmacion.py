@@ -109,13 +109,12 @@ def test_evasiones_por_codigo_se_bloquean(tool, args):
 
 def test_todas_las_cli_rechazan_abreviaturas(tmp_path, monkeypatch):
     monkeypatch.setenv("ASISTENTE_SECRETOS", str(tmp_path))  # nunca tocar las cuentas reales
-    from asistente import claude_tope, compuerta, openrouter, sugerencias
+    from asistente import compuerta, openrouter, sugerencias
     from asistente.google import calendario, cuentas, gmail
     for mod, argv in [(gmail, ["etiquetar", "--cuenta", "seria", "--ids", "a", "--quitar", "INBOX", "--conf"]),
                       (calendario, ["borrar", "--cuenta", "seria", "--id", "x", "--conf"]),
                       (sugerencias, ["listar", "--x"]),
                       (cuentas, ["estado", "--x"]),
-                      (claude_tope, ["--perf", "web"]),
                       (openrouter, ["--prompt", "f"]),
                       (compuerta, ["--tar", "x"])]:
         with pytest.raises(SystemExit):

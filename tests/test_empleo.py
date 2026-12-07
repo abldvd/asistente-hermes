@@ -76,13 +76,6 @@ def test_ejecutar_saltar_avisa(cfg, monkeypatch):
     assert empleo.ejecutar(AHORA) == "⏭️ Job Hunter de hoy saltado: juego abierto"
 
 
-def test_ejecutar_pide_cuota_de_claude(cfg, monkeypatch):
-    vistos = []
-    monkeypatch.setattr(empleo, "consultar", lambda t, **k: vistos.append((t, k)) or ("HECHO", ""))
-    empleo.ejecutar(AHORA)
-    assert vistos == [("empleo", {"requiere_claude": True})]
-
-
 def test_ejecutar_lanza_y_marca_hecho(cfg, monkeypatch, tmp_path):
     monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("EJECUTAR", ""))
     llamadas = []
@@ -108,10 +101,7 @@ def test_ejecutar_fallo_informa_log(cfg, monkeypatch):
 
 def test_excepcion_borra_marca_y_avisa(cfg, monkeypatch):
     from asistente import compuerta
-    monkeypatch.setattr(compuerta, "cargar_config",
-                        lambda: {"juegos": [], "umbral_gpu": 50, "retraso_max_h": 4})
-    monkeypatch.setattr(compuerta, "_hay_juego_ahora", lambda cfg: False)
-    monkeypatch.setattr(compuerta, "_cuota_ok", lambda cfg: (True, ""))
+    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"retraso_max_h": 4})
 
     def lanzar(*a):
         raise OSError("sin disco")

@@ -20,5 +20,5 @@ def test_escritura_atomica_no_deja_tmp(estado_temporal):
     assert list(estado_temporal.glob("*.tmp")) == []
 
 
-def test_cargar_config_lee_tope():
-    assert estado.cargar_config()["tope_claude_diario"] == 10
+def test_cargar_config_lee_el_retraso_maximo():
+    assert estado.cargar_config()["retraso_max_h"] == 4
