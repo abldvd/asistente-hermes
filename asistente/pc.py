@@ -63,7 +63,7 @@ def despertar(http: Http = _http) -> bool:
 
 
 def estado_agente(http: Http = _http) -> dict | None:
-    """{"sesion": bool, "arranque": iso8601} del agente del PC; None si no responde o no se entiende."""
+    """{"sesion": bool, "hubo_sesion": bool, "arranque": iso8601} del agente del PC; None si no responde o no se entiende."""
     try:
         r = _llamar_agente("GET", "/agente/v1/estado", http)
     except OSError:
@@ -144,8 +144,8 @@ def decidir_apagado(ahora: datetime, estado: dict, agente: dict, inactiva: datet
     if agente["arranque"] != est["arranque"]:
         est["encendido_por_hermes"] = False
         return False, est
-    # Por qué: sin hubo_sesion no se sabe si hubo una sesión ya cerrada; ante la duda no se apaga.
-    if agente["sesion"] or agente.get("hubo_sesion", True):
+    # Por qué: solo un False explícito prueba que no hubo sesión; null, ausente u otro valor no apaga.
+    if agente.get("sesion") is not False or agente.get("hubo_sesion") is not False:
         est["sesion_vista"] = True
         return False, est
     apagar_ya = (est["encendido_por_hermes"] and not est["sesion_vista"] and inactiva is not None

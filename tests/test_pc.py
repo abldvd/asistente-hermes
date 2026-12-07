@@ -182,6 +182,12 @@ def test_no_apaga_si_hubo_sesion_ya_cerrada():
     assert est["sesion_vista"] is True
 
 
+@pytest.mark.parametrize("campo", ["sesion", "hubo_sesion"])
+def test_no_apaga_si_el_indicador_de_sesion_es_null(campo):
+    ok, _ = pc.decidir_apagado(T0, ELLA, {**AG, campo: None}, T0 - timedelta(hours=2))
+    assert ok is False
+
+
 def test_no_apaga_si_falta_hubo_sesion():
     ok, _ = pc.decidir_apagado(T0, ELLA, {"sesion": False, "arranque": ARR}, T0 - timedelta(hours=2))
     assert ok is False
