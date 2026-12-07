@@ -1,6 +1,6 @@
 {
  "retraso_bloque_min": 30,
- "retraso_max_h": 4,
+ "aviso_h": 24,
  "en_curso_max_h": 3,
  "empleo": {
   "desde": "08:00",

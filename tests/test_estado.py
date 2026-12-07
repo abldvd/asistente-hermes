@@ -21,4 +21,4 @@ def test_escritura_atomica_no_deja_tmp(estado_temporal):
 
 
 def test_cargar_config_lee_el_retraso_maximo():
-    assert estado.cargar_config()["retraso_max_h"] == 4
+    assert estado.cargar_config()["aviso_h"] == 24

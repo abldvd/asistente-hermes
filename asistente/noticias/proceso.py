@@ -287,9 +287,8 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
     res = resumir(items, previos, cfg, deps.openrouter, None)
     if res is None:
         decision, motivos = deps.consultar(TAREA_RESUMEN)
-        if decision == "SALTAR":
-            dia["wiki_hecho"] = True
-            return f"⏭️ Noticias de hoy sin resumen: {motivos}"
+        if decision == "AVISAR":
+            return f"⚠️ {motivos}"
         if decision == "EJECUTAR":
             res = resumir(items, previos, cfg, None, deps.local)
             if res is None:
@@ -311,9 +310,8 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
 
 def _paso_wiki(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path | None) -> str:
     decision, motivos = deps.consultar(TAREA_WIKI)
-    if decision == "SALTAR":
-        dia["wiki_hecho"] = True
-        return f"⏭️ Propuestas de noticias de hoy saltadas: {motivos}"
+    if decision == "AVISAR":
+        return f"⚠️ {motivos}"
     if decision != "EJECUTAR":
         return ""
     hoy = ahora.date()

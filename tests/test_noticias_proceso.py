@@ -113,9 +113,9 @@ def test_openrouter_falla_y_gpu_libre_usa_local(tmp_path):
     assert r.startswith("📰") and any(e is proceso.ESQUEMA_A for _, e in f.locales)
 
 
-def test_openrouter_falla_y_se_salta(tmp_path):
-    f = Falso(tmp_path, gpu="SALTAR", openrouter_ok=False)
-    assert proceso.ejecutar(AHORA, f.deps()) == "⏭️ Noticias de hoy sin resumen: GPU ocupada"
+def test_openrouter_falla_y_se_avisa(tmp_path):
+    f = Falso(tmp_path, gpu="AVISAR", openrouter_ok=False)
+    assert proceso.ejecutar(AHORA, f.deps()) == "⚠️ GPU ocupada"
 
 
 def test_a_no_recibe_wiki(tmp_path):
@@ -173,13 +173,12 @@ def test_wiki_espera_con_gpu_ocupada_y_llega_despues(tmp_path):
     assert r2.startswith("💡 Propuestas") and "📰" not in r2
 
 
-def test_wiki_saltada_avisa_una_vez(tmp_path):
-    f = Falso(tmp_path, gpu="SALTAR")
+def test_wiki_avisa_y_sigue_pendiente(tmp_path):
+    f = Falso(tmp_path, gpu="AVISAR")
     r = proceso.ejecutar(AHORA, f.deps())
-    assert "⏭️ Propuestas de noticias de hoy saltadas: GPU ocupada" in r
+    assert "⚠️ GPU ocupada" in r
     f.gpu = "EJECUTAR"
-    assert proceso.ejecutar(AHORA.replace(hour=11), f.deps()) == ""
-
+    assert "⚠️" not in proceso.ejecutar(AHORA.replace(hour=11), f.deps())
 
 def test_paginas_inventadas_no_relacionan(tmp_path):
     f = Falso(tmp_path)

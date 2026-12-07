@@ -101,8 +101,8 @@ def _aviso_fallo(motivo: str, ahora: datetime) -> str:
 
 def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_cola) -> str:
     decision, motivos = _compuerta()
-    if decision == "SALTAR":
-        return f"Hoy no se ha podido procesar el correo ({motivos})."
+    if decision == "AVISAR":
+        return motivos
     if decision != "EJECUTAR":
         return ""
     lotes, _ = recolectar_todo(ahora)

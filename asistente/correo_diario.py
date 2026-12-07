@@ -98,9 +98,8 @@ def recolectar_todo(ahora: datetime) -> tuple[list[dict], dict]:
 def precheck(ahora: datetime | None = None) -> str:
     ahora = ahora or datetime.now(ZONA)
     decision, motivos = _compuerta()
-    if decision == "SALTAR":
-        return _despertar(f"INSTRUCCIÓN: hoy no se ha podido procesar el correo ({motivos}). "
-                          "Avisa al usuario en una sola línea y no hagas nada más.")
+    if decision == "AVISAR":
+        return _despertar(f"INSTRUCCIÓN: {motivos}. Avisa al usuario en una sola línea y no hagas nada más.")
     if decision != "EJECUTAR":
         return _despertar(None)
     lotes, _ = recolectar_todo(ahora)

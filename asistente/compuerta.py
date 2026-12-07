@@ -1,11 +1,10 @@
 """Compuerta de tareas programadas.
 
-Cada cron de Hermes se ejecuta cada 30 min dentro de una ventana y consulta esta compuerta,
-que decide si la tarea corre ahora, espera (GPU no disponible), se salta
-(pasado el retraso máximo) o ya se hizo hoy. Eso cubre también los días con el PC apagado
-a la hora prevista.
+Cada cron de Hermes se ejecuta cada 30 min dentro de una ventana y consulta esta compuerta, que decide
+según la disponibilidad de la cola de IA si la tarea corre ahora, espera o avisa (tras aviso_h horas de
+espera, una sola vez; nunca se salta) o ya se hizo hoy. Si el PC está apagado, la compuerta lo enciende.
 
-Códigos de salida: 0 EJECUTAR, 10 ESPERAR, 11 SALTAR (avisar), 12 HECHO/YA_SALTADO/EN_CURSO (silencio).
+Códigos de salida: 0 EJECUTAR, 10 ESPERAR, 12 HECHO/EN_CURSO (silencio), 13 AVISAR.
 
 Al EJECUTAR se guarda una marca "en curso" (PID y hora) para que una tarea larga no arranque dos
 veces; marcar_hecho() o terminar() la borran. Una marca de un PID muerto, del propio proceso o con
@@ -16,37 +15,54 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from asistente import cola, pc
+from asistente.cola import Disponibilidad
 from asistente.estado import cargar_config, escribir_json, leer_json
 
-CODIGOS = {"EJECUTAR": 0, "ESPERAR": 10, "SALTAR": 11, "HECHO": 12, "YA_SALTADO": 12, "EN_CURSO": 12}
+CODIGOS = {"EJECUTAR": 0, "ESPERAR": 10, "HECHO": 12, "EN_CURSO": 12, "AVISAR": 13}
 EN_CURSO_MAX_H = 3
+AVISO_H = 24
+MOTIVOS = {
+    Disponibilidad.LIBRE: "sin impedimentos",
+    Disponibilidad.OCUPADA: "la cola de IA está ocupada",
+    Disponibilidad.JUEGO: "hay un juego abierto",
+    Disponibilidad.PARADA: "la cola está en pausa manual",
+    Disponibilidad.APAGADO: "el PC está apagado",
+    Disponibilidad.ERROR_TLS: "falla el certificado de la cola",
+    Disponibilidad.ERROR: "la cola no responde",
+}
+MOTIVOS_PC = {"DESPERTANDO": "el PC se está encendiendo", "NO_RESPONDE": "el PC no responde tras encenderlo"}
 
 
 def _estado_de_hoy(estado: dict, hoy: date) -> dict:
     if estado.get("fecha") == hoy.isoformat():
         return dict(estado)
-    return {"fecha": hoy.isoformat(), "primer_intento": None, "hecho": False, "saltado": False}
+    nuevo = {"fecha": hoy.isoformat(), "primer_intento": None, "hecho": False, "avisado": False}
+    if not estado.get("hecho"):
+        # Por qué: el aviso cuenta 24 h de espera seguidas, también a través de la medianoche.
+        nuevo.update(primer_intento=estado.get("primer_intento"), avisado=bool(estado.get("avisado")))
+    return nuevo
 
 
-def decidir(tarea: str, ahora: datetime, impedida: bool, estado: dict,
-            retraso_max_h: float, en_curso_vivo: bool = False) -> tuple[str, dict]:
+def decidir(tarea: str, ahora: datetime, disp: Disponibilidad, estado: dict,
+            aviso_h: float = AVISO_H, en_curso_vivo: bool = False) -> tuple[str, dict]:
     est = _estado_de_hoy(estado, ahora.date())
     if est["hecho"]:
         return "HECHO", est
-    if est["saltado"]:
-        return "YA_SALTADO", est
     if en_curso_vivo:
         return "EN_CURSO", est
-    if impedida:
-        if est["primer_intento"] is None:
-            est["primer_intento"] = ahora.isoformat()
-        if ahora - datetime.fromisoformat(est["primer_intento"]) > timedelta(hours=retraso_max_h):
-            est["saltado"] = True
-            return "SALTAR", est
-        return "ESPERAR", est
-    return "EJECUTAR", est
+    if disp is Disponibilidad.LIBRE:
+        est.update(primer_intento=None, avisado=False)
+        return "EJECUTAR", est
+    if est["primer_intento"] is None:
+        est["primer_intento"] = ahora.isoformat()
+    # Por qué: las tareas privadas nunca se saltan; esperan y avisan una sola vez.
+    if not est["avisado"] and ahora - datetime.fromisoformat(est["primer_intento"]) > timedelta(hours=aviso_h):
+        est["avisado"] = True
+        return "AVISAR", est
+    return "ESPERAR", est
 
 
 def _pid_vivo(pid: int) -> bool:
@@ -104,27 +120,38 @@ def terminar(tarea: str) -> None:
         escribir_json(clave, est)
 
 
-def gpu_impedida() -> list[str]:
-    """Motivos por los que la GPU no está disponible ahora (ninguno hasta conectar la cola externa)."""
-    return []
+def _disponibilidad() -> tuple[Disponibilidad, str]:
+    """Estado de la cola y su motivo; si el PC está apagado lo enciende (los crons sí despiertan el PC)."""
+    disp = cola.disponibilidad()
+    if disp is not Disponibilidad.APAGADO:
+        return disp, MOTIVOS[disp]
+    resultado, est = pc.asegurar_encendido(datetime.now(timezone.utc), leer_json("pc", {}), puede_despertar=True)
+    escribir_json("pc", est)
+    if resultado == "LISTO":
+        disp = cola.disponibilidad()
+        return disp, MOTIVOS[disp]
+    return Disponibilidad.APAGADO, MOTIVOS_PC.get(resultado, MOTIVOS[Disponibilidad.APAGADO])
 
 
 def consultar(tarea: str, usa_gpu: bool = True) -> tuple[str, str]:
-    """Decide y guarda el estado. Devuelve (decisión, motivos legibles).
+    """Decide y guarda el estado. Devuelve (decisión, motivo legible; con AVISAR, el texto del aviso).
 
-    usa_gpu=False: la tarea no carga modelos locales, así que la GPU no la retrasa."""
+    usa_gpu=False: la tarea no carga modelos locales, así que la cola no la retrasa."""
     cfg = cargar_config()
     clave = f"compuerta_{tarea}"
     ahora = datetime.now()
     previo = leer_json(clave, {})
     est = _estado_de_hoy(previo if isinstance(previo, dict) else {}, ahora.date())
-    motivos = gpu_impedida() if usa_gpu else []
+    disp, motivo = _disponibilidad() if usa_gpu else (Disponibilidad.LIBRE, MOTIVOS[Disponibilidad.LIBRE])
     vivo = _marca_viva(est, ahora, cfg.get("en_curso_max_h", EN_CURSO_MAX_H))
-    decision, est = decidir(tarea, ahora, bool(motivos), est, cfg["retraso_max_h"], vivo)
+    aviso_h = cfg.get("aviso_h", AVISO_H)
+    decision, est = decidir(tarea, ahora, disp, est, aviso_h, vivo)
     if decision == "EJECUTAR":
         est["en_curso"] = {"pid": os.getpid(), "desde": ahora.isoformat()}
     escribir_json(clave, est)
-    return decision, ", ".join(motivos) or "sin impedimentos"
+    if decision == "AVISAR":
+        motivo = f"Llevo {aviso_h:g} h sin poder hacer {tarea}: {motivo}"
+    return decision, motivo
 
 
 def main(argv: list[str] | None = None) -> int:

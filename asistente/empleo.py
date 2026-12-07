@@ -75,8 +75,8 @@ def ejecutar(ahora: datetime, lanzar: Callable[[Path, Path, int], int] = lanzar_
     if ahora.time() < time.fromisoformat(cfg["desde"]):
         return ""
     decision, motivos = consultar(TAREA)
-    if decision == "SALTAR":
-        return f"⏭️ Job Hunter de hoy saltado: {motivos}"
+    if decision == "AVISAR":
+        return f"⚠️ {motivos}"
     if decision != "EJECUTAR":
         return ""
     dir_jh = ruta(cfg["dir"], "JOB_HUNTER_DIR")

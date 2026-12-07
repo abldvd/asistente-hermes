@@ -78,8 +78,8 @@ def test_esperar_es_silencioso(monkeypatch):
     assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
 
 
-def test_saltar_avisa(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("SALTAR", "GPU ocupada"))
+def test_avisar_avisa(monkeypatch):
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("AVISAR", "Llevo 24 h sin poder hacer correo: GPU ocupada"))
     assert "GPU ocupada" in correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no"))
 
 
@@ -122,7 +122,8 @@ def test_correo_diario_ya_no_tiene_cli():
 def test_correo_no_deja_en_curso(monkeypatch):
     from asistente import compuerta
     from asistente.correo_diario import TAREA
-    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"retraso_max_h": 4})
+    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"aviso_h": 24})
+    monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: compuerta.Disponibilidad.LIBRE)
     monkeypatch.setattr(correo_auto, "recolectar_todo", lambda ahora: ([], None))
     monkeypatch.setattr(correo_auto, "cerrar_lote", lambda: None)
     correo_auto.ejecutar_seguro(datetime(2026, 11, 27, 9, 0))

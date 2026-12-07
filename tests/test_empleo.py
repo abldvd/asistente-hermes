@@ -71,9 +71,9 @@ def test_ejecutar_espera_silencio(cfg, monkeypatch):
     assert empleo.ejecutar(AHORA, lanzar=lambda *a: pytest.fail("no debe lanzar")) == ""
 
 
-def test_ejecutar_saltar_avisa(cfg, monkeypatch):
-    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("SALTAR", "GPU ocupada"))
-    assert empleo.ejecutar(AHORA) == "⏭️ Job Hunter de hoy saltado: GPU ocupada"
+def test_ejecutar_avisar_avisa(cfg, monkeypatch):
+    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("AVISAR", "Llevo 24 h sin poder hacer empleo: GPU ocupada"))
+    assert empleo.ejecutar(AHORA) == "⚠️ Llevo 24 h sin poder hacer empleo: GPU ocupada"
 
 
 def test_ejecutar_lanza_y_marca_hecho(cfg, monkeypatch, tmp_path):
@@ -101,7 +101,8 @@ def test_ejecutar_fallo_informa_log(cfg, monkeypatch):
 
 def test_excepcion_borra_marca_y_avisa(cfg, monkeypatch):
     from asistente import compuerta
-    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"retraso_max_h": 4})
+    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"aviso_h": 24})
+    monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: compuerta.Disponibilidad.LIBRE)
 
     def lanzar(*a):
         raise OSError("sin disco")
