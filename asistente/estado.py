@@ -29,5 +29,9 @@ def escribir_json(nombre: str, datos: Any) -> None:
     os.replace(tmp, destino)
 
 
+def borrar_json(nombre: str) -> None:
+    (estado_dir() / f"{nombre}.json").unlink(missing_ok=True)
+
+
 def cargar_config() -> dict:
     return json.loads((RAIZ / "config" / "asistente.json").read_text(encoding="utf-8"))
