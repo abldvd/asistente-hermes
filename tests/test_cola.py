@@ -122,21 +122,41 @@ def test_peticion_otro_error_http_lanza_cola_error():
         cola.peticion("/api/chat", {}, http=falso(Respuesta(401, {}, b"{}")))
 
 
-def test_inactiva_desde_con_trabajo_en_curso_o_espera_es_none():
-    assert cola.inactiva_desde(falso(ok(estado(tarea={"id": "1"})))) is None
-    assert cola.inactiva_desde(falso(ok(estado(en_espera=[{"id": "2"}])))) is None
+def test_inactiva_desde_devuelve_libre_desde():
+    d = cola.inactiva_desde(falso(ok(estado(libre_desde="2026-12-07T09:30:00+01:00"))))
+    assert d.isoformat() == "2026-12-07T09:30:00+01:00"
 
 
-def test_inactiva_desde_usa_el_ultimo_evento():
-    eventos = {"eventos": [{"n": 1, "t": "2026-12-07T09:00:00+00:00"}, {"n": 2, "t": "2026-12-07T09:30:00+00:00"}],
-               "ultimo": 2}
-    d = cola.inactiva_desde(falso(ok(estado()), ok(eventos)))
-    assert d.isoformat() == "2026-12-07T09:30:00+00:00"
+def test_inactiva_desde_ausente_o_null_es_none():
+    assert cola.inactiva_desde(falso(ok(estado()))) is None
+    assert cola.inactiva_desde(falso(ok(estado(libre_desde=None)))) is None
 
 
-def test_inactiva_desde_sin_eventos_usa_el_estado():
-    d = cola.inactiva_desde(falso(ok(estado()), ok({"eventos": [], "ultimo": 0})))
-    assert d.isoformat() == "2026-12-07T10:00:00+00:00"
+def test_inactiva_desde_con_tarea_o_espera_es_none():
+    libre = "2026-12-07T09:30:00+01:00"
+    assert cola.inactiva_desde(falso(ok(estado(libre_desde=libre, tarea={"id": "1"})))) is None
+    assert cola.inactiva_desde(falso(ok(estado(libre_desde=libre, en_espera=[{"id": "2"}])))) is None
+
+
+@pytest.mark.parametrize("valor", ["ayer", 5, "2026-12-07T09:30:00"])
+def test_inactiva_desde_no_parseable_o_sin_zona_es_none(valor):
+    assert cola.inactiva_desde(falso(ok(estado(libre_desde=valor)))) is None
+
+
+@pytest.mark.parametrize("fallo", [ConnectionRefusedError(), TimeoutError(), ssl.SSLCertVerificationError("x")])
+def test_inactiva_desde_sin_conexion_es_none(fallo):
+    assert cola.inactiva_desde(falso(fallo)) is None
+
+
+def test_inactiva_desde_http_o_json_malos_es_none():
+    assert cola.inactiva_desde(falso(Respuesta(503, {}, b"{}"))) is None
+    assert cola.inactiva_desde(falso(Respuesta(200, {}, b"<html>"))) is None
+
+
+def test_inactiva_desde_solo_lee_el_estado():
+    http = falso(ok(estado(libre_desde="2026-12-07T09:30:00+01:00")))
+    cola.inactiva_desde(http)
+    assert [c[1] for c in http.llamadas] == ["https://cola.test:11434/cola/v1/estado"]
 
 
 @pytest.mark.parametrize("url", ["http://cola.test:11434", "", "cola.test"])

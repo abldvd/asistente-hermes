@@ -17,7 +17,6 @@ from datetime import datetime
 from typing import Callable, NamedTuple
 
 _ESTADO = "/cola/v1/estado"
-_EVENTOS = "/cola/v1/eventos"
 _TIMEOUT_ESTADO_S = 10
 
 
@@ -31,8 +30,7 @@ class Disponibilidad(enum.Enum):
     ERROR = "error"
 
 
-# Por qué: deteccion_caida, motor_fallido y motor_del_usuario son fallos transitorios del lado del PC;
-# para quien llama equivalen a "ahora no": ver docs/2026-11-30-cola-gpu-servicio-design.md (503 de la cola).
+# Por qué: deteccion_caida, motor_fallido y motor_del_usuario son fallos transitorios del PC; para quien llama equivale a "ahora no".
 _POR_CODIGO = {
     "ocupada": Disponibilidad.OCUPADA,
     "deteccion_caida": Disponibilidad.OCUPADA,
@@ -169,17 +167,24 @@ def peticion(ruta: str, cuerpo: dict, timeout_s: int = 900, http: Http = _http) 
 
 
 def inactiva_desde(http: Http = _http) -> datetime | None:
-    """Desde cuándo no hay trabajo en curso ni en espera de ningún cliente; None si lo hay.
+    """Desde cuándo no hay trabajo en curso ni en espera de ningún cliente, según `libre_desde` del estado.
 
-    Lo más antiguo que se puede afirmar es el último evento de la cola; sin eventos, el instante del estado.
+    None si hay trabajo, si el campo falta, es null o no se entiende, o si la cola no responde (error de
+    red, TLS o HTTP): ante la duda no se afirma inactividad. Solo una configuración inválida (ValueError)
+    se propaga.
     """
-    estado = _leer_estado(http)
-    if estado.get("tarea") or estado.get("en_espera"):
+    try:
+        estado = _leer_estado(http)
+    except OSError:
         return None
-    ahora = datetime.fromisoformat(estado["t"])
-    r = _llamar("GET", _EVENTOS + "?desde=0", None, _TIMEOUT_ESTADO_S, http)
-    if r.estado != 200:
-        return ahora
-    eventos = json.loads(r.cuerpo).get("eventos") or []
-    ultimo = eventos[-1].get("t") if eventos else None
-    return datetime.fromisoformat(ultimo) if ultimo else ahora
+    except ValueError as e:
+        if isinstance(e, json.JSONDecodeError):
+            return None
+        raise
+    try:
+        if estado.get("tarea") or estado.get("en_espera"):
+            return None
+        desde = datetime.fromisoformat(estado["libre_desde"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return desde if desde.tzinfo is not None else None
