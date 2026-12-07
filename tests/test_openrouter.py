@@ -55,6 +55,13 @@ def test_no_envia_secretos(monkeypatch, clave):
     assert openrouter.preguntar("x", modelos=["m1"])[0] == 20
 
 
+def test_la_clave_solo_sale_del_entorno(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-env")
+    assert openrouter._clave() == "sk-env"
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert openrouter._clave() is None
+
+
 def test_sin_clave(monkeypatch):
     monkeypatch.setattr(openrouter, "_clave", lambda: None)
     assert openrouter.preguntar("x", modelos=["m1"])[0] == 20

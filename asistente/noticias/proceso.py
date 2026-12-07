@@ -1,8 +1,8 @@
 """Cron `noticias` (--no-agent): resumen del día y propuestas cruzadas con la wiki.
 
 Dos pasos, cada uno con su compuerta y el estado del día en estado/noticias_dia.json:
-1. `noticias`: recoge, quita repetidas, prefiltra y resume. Primero con modelos gratis de OpenRouter
-   (no usa la GPU, así que no espera a la GPU); si fallan, con el modelo local cuando la GPU está libre.
+1. `noticias`: recoge, quita repetidas, prefiltra y resume. Primero con el modelo local de la cola; si la
+   cola no está disponible, con modelos gratis de OpenRouter (nunca de pago).
    **A OpenRouter solo van noticias y titulares: nada de la wiki.**
 2. `noticias-wiki` (siempre local): relaciona con el índice de la wiki, propone y deja en
    second-brain/inbox solo las muy importantes y las que tienen propuesta.
@@ -126,8 +126,10 @@ def resumir(items: list[Noticia], previos: list[str], cfg: dict, openrouter: Ope
             local: Local | None) -> dict | None:
     ids = {n.id for n in items}
     usuario = _lote(items) + "\n\nTitulares previos (ya contados):\n" + ("\n".join(f"- {t}" for t in previos) or "- ninguno")
-    if openrouter is not None:
-        codigo, texto = openrouter(usuario, modelos=cfg["modelos_resumen"], timeout_s=180,
+    # Por qué: la reserva en la nube nunca es de pago, aunque la config lleve un modelo que no sea :free.
+    gratis = [m for m in cfg["modelos_resumen"] if m.endswith(":free")]
+    if openrouter is not None and gratis:
+        codigo, texto = openrouter(usuario, modelos=gratis, timeout_s=180,
                                    sistema=_SISTEMA_A, esquema=ESQUEMA_A)
         if codigo == 0:
             try:
@@ -142,7 +144,7 @@ def resumir(items: list[Noticia], previos: list[str], cfg: dict, openrouter: Ope
                           [{"role": "system", "content": _SISTEMA_A}, {"role": "user", "content": usuario}], ESQUEMA_A,
                           timeout_s=TIMEOUT_A)
             return _validar_a(datos, ids)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError):  # un OSError (cola caída) lo trata el llamador
             return None
     return None
 
@@ -284,21 +286,27 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
         dia["wiki_hecho"] = True
         return None
     previos = filtro.titulares_previos(hist, hoy, cfg["titulares_previos_dias"])
-    res = resumir(items, previos, cfg, deps.openrouter, None)
-    if res is None:
-        decision, motivos = deps.consultar(TAREA_RESUMEN, puede_despertar=True)
-        if decision == "AVISAR":
-            return f"⚠️ {motivos}"
-        if decision == "EJECUTAR":
+    decision, motivos = deps.consultar(TAREA_RESUMEN, puede_despertar=True)
+    usar_openrouter = decision != "EJECUTAR"
+    res = None
+    if not usar_openrouter:
+        try:
             res = resumir(items, previos, cfg, None, deps.local)
+        except OSError:  # ColaNoDisponible o ColaError: las noticias son públicas, vale OpenRouter gratis
+            usar_openrouter = True
+        else:
             if res is None:
                 deps.terminar(TAREA_RESUMEN)
                 if not dia.get("aviso_resumen"):  # un aviso al día; se sigue reintentando
                     dia["aviso_resumen"] = True
-                    return ("⚠️ Noticias: ni OpenRouter ni el modelo local dieron un resumen válido; "
+                    return ("⚠️ Noticias: el modelo local no dio un resumen válido; "
                             "lo reintento cada media hora.")
                 return None
+    if usar_openrouter:
+        res = resumir(items, previos, cfg, deps.openrouter, None)
         if res is None:
+            if decision == "AVISAR":
+                return f"⚠️ {motivos}"
             deps.terminar(TAREA_RESUMEN)
             return None
     escribir_json(filtro.NOMBRE, filtro.registrar(items, hist, hoy, cfg["historial_dias"], repos))

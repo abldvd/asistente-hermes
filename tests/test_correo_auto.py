@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pytest
 
-from asistente import correo_auto
+from asistente import cola, correo_auto, openrouter
 from asistente.estado import leer_json
 from asistente.google.gmail import ZONA
 
@@ -153,3 +153,12 @@ def test_pc_apagado_con_correo_pide_despertarlo_una_vez(monkeypatch, entorno):
     llamadas = _compuerta_espiada(monkeypatch, "ESPERAR", "ESPERAR")
     assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
     assert llamadas == [False, True]
+
+
+def test_correo_nunca_llama_a_openrouter(entorno, monkeypatch):
+    def sin_cola(*a, **k):
+        raise cola.ColaNoDisponible(cola.Disponibilidad.OCUPADA)
+    monkeypatch.setattr(cola, "peticion", sin_cola)
+    monkeypatch.setattr(openrouter, "preguntar", lambda *a, **k: pytest.fail("el correo no sale a OpenRouter"))
+    r = correo_auto.ejecutar(AHORA)
+    assert "No pude resumir el correo" in r and entorno["cerrado"] is False

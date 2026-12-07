@@ -24,9 +24,8 @@ def test_cfg_tiene_claves():
               "max_propuestas", "max_importantes_wiki", "relacion", "modelos_resumen", "modelo_local",
               "temas", "fuentes"):
         assert k in c, k
-    # decisión del usuario (27-nov): gemma de pago primero (céntimos al mes), gratis de reserva
-    assert c["modelos_resumen"][0] == "google/gemma-4-31b-it"
-    assert all(m.startswith("google/gemma-") for m in c["modelos_resumen"])
+    # OpenRouter es la reserva sin cola y solo con modelos gratis
+    assert c["modelos_resumen"] and all(m.endswith(":free") for m in c["modelos_resumen"])
     assert set(c["fuentes"]) == {"reddit", "github_releases", "github_busqueda", "hn", "rss", "bluesky", "hf_papers"}
     assert "https://simonwillison.net/atom/everything/" in c["fuentes"]["rss"]
     assert "https://lobste.rs/t/ai.rss" in c["fuentes"]["rss"]

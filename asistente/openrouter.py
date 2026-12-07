@@ -3,7 +3,7 @@
 SOLO para tareas sin datos privados (nunca correo, calendario ni archivos personales: lo prohíbe
 SOUL.md). Sin herramientas: es un modelo más capaz que el local para razonar sobre el texto dado.
 
-Códigos de salida: 0 ok, 20 denegado (sin clave o con secreto en el prompt), 21 error.
+Códigos de salida: 0 ok, 20 denegado (sin OPENROUTER_API_KEY en el entorno o con secreto en el prompt), 21 error.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 from asistente.secretos import contiene_secreto
-from asistente.estado import RAIZ, cargar_config, estado_dir
+from asistente.estado import cargar_config, estado_dir
 from asistente.llm_json import extraer_json
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -32,16 +32,7 @@ _POR_DEFECTO = ["nvidia/nemotron-3.5-super-vl:free", "baidu/ernie-5.5-flash-prev
 
 
 def _clave() -> str | None:
-    if os.environ.get("OPENROUTER_API_KEY"):
-        return os.environ["OPENROUTER_API_KEY"]
-    try:
-        for linea in (RAIZ / "secretos" / ".env").read_text(encoding="utf-8").splitlines():
-            k, sep, v = linea.partition("=")
-            if sep and k.strip() == "OPENROUTER_API_KEY" and v.strip():
-                return v.strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return None
+    return os.environ.get("OPENROUTER_API_KEY") or None
 
 
 def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
@@ -70,7 +61,7 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
                     "no se envía a OpenRouter: hazlo con el modelo local")
     clave = _clave()
     if not clave:
-        return 20, "falta OPENROUTER_API_KEY en secretos\\.env"
+        return 20, "falta OPENROUTER_API_KEY en el entorno"
     if modelos is None:
         modelos = cargar_config().get("openrouter_modelos", _POR_DEFECTO)
     errores = []
