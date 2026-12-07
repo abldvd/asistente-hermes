@@ -25,7 +25,7 @@ def entorno(monkeypatch):
     monkeypatch.setattr(hook.openrouter, "modelos_configurados", lambda: ["m1", "m2"])
 
 
-def red(estado_cola=None, chat=None):
+def red(estado_cola=None, chat=None, al_chatear=None):
     """http falso de la red: cola (None = apagada), relé y chat. Guarda las llamadas."""
     llamadas = []
 
@@ -36,6 +36,8 @@ def red(estado_cola=None, chat=None):
         if estado_cola is None:
             raise ConnectionRefusedError()
         if url.endswith("/api/chat"):
+            if al_chatear:
+                al_chatear()
             return Respuesta(200, {}, json.dumps({"message": {"content": chat}}).encode())
         return Respuesta(200, {}, json.dumps(estado_cola).encode())
 
@@ -263,7 +265,7 @@ def test_el_pendiente_en_espera_no_se_pierde_con_otro_mensaje():
     texto = turno("¿y en Madrid?", red(None))
     assert "Ya tengo una pregunta esperando" in texto and "dime un chiste" in texto
     assert pendientes() == sesion1()
-    assert "Ya tengo una pregunta esperando" in turno("openrouter", red(None), Preguntas())
+    assert "Ya tengo una pregunta esperando" in turno("¿y en Madrid?", red(None), Preguntas())
     assert pendientes() == sesion1()
 
 
@@ -323,3 +325,56 @@ def test_enciende_con_la_cola_ya_viva_no_dice_que_ha_fallado(monkeypatch):
 @pytest.mark.parametrize("mensaje", ["revisa el mail", "mis mensajes", "mira el inbox", "la bandeja de entrada"])
 def test_palabras_privadas_adicionales(mensaje):
     assert "OpenRouter" not in turno(mensaje, red(None))
+
+
+def test_el_cron_no_pisa_un_pendiente_escrito_durante_la_peticion():
+    escribir_json("chat_pendiente", sesion1())
+
+    def el_hook_guarda_otro():
+        turno("otra pregunta", red(None), sesion="s2")
+
+    chat_pendiente.ciclo(red(LIBRE, chat="r", al_chatear=el_hook_guarda_otro), AHORA, lambda: "m")
+    assert list(pendientes()) == ["s2"] and pendientes()["s2"]["mensaje"] == "otra pregunta"
+
+
+def test_en_espera_enciende_despierta_y_sigue_en_espera():
+    escribir_json("chat_pendiente", sesion1())
+    http = red(None)
+    assert turno("enciende el PC", http) == "Encendiendo el PC; te contesto cuando esté listo"
+    assert len(http.posts_rele()) == 1 and pendientes() == sesion1()
+    assert turno("enciende", red(None)) == "Encendiendo el PC; te contesto cuando esté listo"
+
+
+def test_en_espera_openrouter_responde_el_pendiente():
+    escribir_json("chat_pendiente", sesion1())
+    preguntar = Preguntas()
+    assert turno("openrouter", red(None), preguntar) == "respuesta de openrouter"
+    assert preguntar.prompts == ["dime un chiste"] and pendientes() is None
+
+
+def test_en_espera_openrouter_rechaza_lo_privado():
+    escribir_json("chat_pendiente", {"s1": {"mensaje": "resume mi correo", "eleccion": "espera",
+                                            "creado": AHORA.isoformat()}})
+    preguntar = Preguntas()
+    assert "correo" in turno("openrouter", red(None), preguntar) and preguntar.prompts == []
+    assert pendientes()["s1"]["mensaje"] == "resume mi correo"
+
+
+@pytest.mark.parametrize("palabra", ["cancela", "Cancelar"])
+def test_en_espera_cancelar_borra_el_pendiente(palabra):
+    escribir_json("chat_pendiente", sesion1())
+    assert "Descarté" in turno(palabra, red(None)) and pendientes() is None
+
+
+def test_el_aviso_de_espera_menciona_las_opciones():
+    escribir_json("chat_pendiente", sesion1())
+    texto = turno("hola", red(None))
+    assert "enciende el PC" in texto and "openrouter" in texto and "cancelar" in texto
+    assert "enciende" not in turno("hola", red(JUEGO))
+
+
+@pytest.mark.parametrize("modelo, pasa", [("gemma4-64k", False), ("custom:gemma4-64k", False),
+                                          ("custom/gemma4-64k", False), ("sonnet", True)])
+def test_modelo_con_prefijo_custom_es_el_local(modelo, pasa, capsys):
+    assert (turno("hola", red(None), model=modelo) is None) is pasa
+    assert ("no es el local" in capsys.readouterr().err) is (modelo == "sonnet")

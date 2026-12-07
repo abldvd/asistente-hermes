@@ -1,8 +1,10 @@
 """Estado persistente del asistente: JSON por nombre, con escritura atómica."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,14 @@ def escribir_json(nombre: str, datos: Any) -> None:
     tmp = destino.with_name(f"{destino.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, destino)
+
+
+@contextmanager
+def cerrojo(nombre: str):
+    """Exclusión entre procesos para leer-modificar-escribir el estado `nombre` (flock sobre nombre.lock)."""
+    with open(estado_dir() / f"{nombre}.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def borrar_json(nombre: str) -> None:

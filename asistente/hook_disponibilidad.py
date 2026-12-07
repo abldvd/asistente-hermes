@@ -27,11 +27,11 @@ from typing import Callable, NamedTuple
 from asistente import cola, openrouter, pc
 from asistente.cola import Disponibilidad, Http
 from asistente.compuerta import MOTIVOS
-from asistente.estado import RAIZ, borrar_json, escribir_json, leer_json
+from asistente.estado import RAIZ, borrar_json, cerrojo, escribir_json, leer_json
 from asistente.secretos import contiene_secreto
 
-PASA, PREGUNTA, ENCIENDE, ESPERA, OPENROUTER, RECHAZA, ESPERANDO = (
-    "pasa", "pregunta", "enciende", "espera", "openrouter", "rechaza", "esperando")
+PASA, PREGUNTA, ENCIENDE, ESPERA, OPENROUTER, RECHAZA, ESPERANDO, CANCELA = (
+    "pasa", "pregunta", "enciende", "espera", "openrouter", "rechaza", "esperando", "cancela")
 ESTADO = "chat_pendiente"
 TEXTO_ENCIENDE = "Encendiendo el PC; te contesto cuando esté listo"
 TEXTO_ESPERA = "De acuerdo, te contesto cuando la cola del PC esté libre."
@@ -47,7 +47,8 @@ _ENCENDIBLES = {Disponibilidad.APAGADO, Disponibilidad.ERROR}
 _ES_PRIVADO = re.compile(r"\b(correos?|e-?mails?|mails?|gmail|mensajes?|inbox|bandeja|calendar(io)?|agenda|"
                          r"eventos?|borradores|borrador|reuni[oó]n(es)?|citas?)\b", re.IGNORECASE)
 _ELECCIONES = {"enciende": ENCIENDE, "enciendelo": ENCIENDE, "encender": ENCIENDE,
-               "espera": ESPERA, "espero": ESPERA, "esperar": ESPERA, "openrouter": OPENROUTER}
+               "espera": ESPERA, "espero": ESPERA, "esperar": ESPERA, "openrouter": OPENROUTER,
+               "cancela": CANCELA, "cancelar": CANCELA}
 _MAX_PALABRAS_ELECCION = 2
 
 
@@ -111,6 +112,18 @@ def _pregunta(disp: Disponibilidad, mensaje: str) -> str:
     return f"La cola del PC no está disponible ({MOTIVOS[disp]}). ¿{lista}?"
 
 
+def _texto_esperando(pendiente: dict, puede_encender: bool) -> str:
+    opciones = ["«enciende el PC»"] if puede_encender else []
+    if not _ES_PRIVADO.search(pendiente["mensaje"]):
+        opciones.append("«openrouter» (responde solo esa pregunta)")
+    opciones.append("«cancelar»")
+    return (f"Ya tengo una pregunta esperando: «{pendiente['mensaje'][:80]}». Te contesto cuando la cola del PC "
+            f"esté libre. Mientras, puedes decir {', '.join(opciones[:-1])} o {opciones[-1]}"
+            if len(opciones) > 1 else
+            f"Ya tengo una pregunta esperando: «{pendiente['mensaje'][:80]}». Te contesto cuando la cola del PC "
+            f"esté libre. Mientras, puedes decir {opciones[0]}") + "."
+
+
 def _solo_esperar(disp: Disponibilidad, mensaje: str) -> bool:
     return disp not in _ENCENDIBLES and bool(_ES_PRIVADO.search(mensaje))
 
@@ -122,14 +135,14 @@ def decidir_chat(mensaje: str, disp: Disponibilidad, pendiente: dict | None) -> 
         return Respuesta(PASA, "", None if eligiendo else pendiente)
     if not mensaje.strip():
         return Respuesta(PASA, "", pendiente)
-    if pendiente is not None and not eligiendo:
-        return Respuesta(ESPERANDO, f"Ya tengo una pregunta esperando: «{pendiente['mensaje'][:80]}». "
-                                    "Te contesto cuando la cola del PC esté libre; después puedes preguntar lo siguiente.",
-                         pendiente)
     puede_encender = disp in _ENCENDIBLES
-    eleccion = _elige(mensaje) if eligiendo else None
+    eleccion = _elige(mensaje) if pendiente is not None else None
     if eleccion is None and puede_encender and _normal(mensaje).startswith("enciende el pc"):
         eleccion = ENCIENDE
+    if eleccion == CANCELA:
+        return Respuesta(CANCELA, f"Descarté tu pregunta pendiente: «{pendiente['mensaje'][:80]}».", None)
+    if pendiente is not None and not eligiendo and eleccion in (None, ESPERA):
+        return Respuesta(ESPERANDO, _texto_esperando(pendiente, puede_encender), pendiente)
     if eleccion is None:
         if _solo_esperar(disp, mensaje):
             return Respuesta(ESPERA, f"La cola del PC no está disponible ({MOTIVOS[disp]}). Con correo o calendario "
@@ -139,7 +152,8 @@ def decidir_chat(mensaje: str, disp: Disponibilidad, pendiente: dict | None) -> 
     esperando = {**pendiente, "eleccion": ESPERA} if pendiente else None
     if eleccion == ENCIENDE:
         if not puede_encender:
-            return Respuesta(PREGUNTA, _pregunta(disp, pendiente["mensaje"]), pendiente)
+            texto = _texto_esperando(pendiente, False) if pendiente["eleccion"] else _pregunta(disp, pendiente["mensaje"])
+            return Respuesta(ESPERANDO if pendiente["eleccion"] else PREGUNTA, texto, pendiente)
         return Respuesta(ENCIENDE, TEXTO_ENCIENDE, esperando)
     if eleccion == ESPERA:
         return Respuesta(ESPERA, TEXTO_ESPERA, esperando)
@@ -173,8 +187,25 @@ def turno(entrada: dict, http: Http, ahora: datetime,
           preguntar: Callable[..., tuple[int, str]] = openrouter.preguntar) -> str | None:
     """Mensaje con el que cortar el turno, o None si puede seguir."""
     extra = entrada.get("extra") or {}
-    if extra.get("platform") == "cron" or (extra.get("model") and extra["model"] != modelo_local()):
+    if extra.get("platform") == "cron" or not _modelo_local_en_uso(extra.get("model")):
         return None
+    with cerrojo(ESTADO):
+        return _turno_con_cerrojo(entrada, extra, http, ahora, preguntar)
+
+
+def _modelo_local_en_uso(modelo: str | None) -> bool:
+    if not modelo:
+        return True
+    local = modelo_local()
+    # Por qué: Hermes puede nombrar el modelo del proveedor propio como custom:<modelo> o custom/<modelo>.
+    limpio = re.sub(r"^custom[:/]", "", modelo)
+    if limpio != local:
+        print(f"hook_disponibilidad: el modelo {modelo!r} no es el local {local!r}; el turno pasa", file=sys.stderr)
+    return limpio == local
+
+
+def _turno_con_cerrojo(entrada: dict, extra: dict, http: Http, ahora: datetime,
+                       preguntar: Callable[..., tuple[int, str]]) -> str | None:
     sesion = str(entrada.get("session_id") or "")
     pendientes = leer_pendientes()
     propio = pendientes.get(sesion)
