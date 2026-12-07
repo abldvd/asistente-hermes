@@ -31,6 +31,10 @@ ESPERA_429_S = 20  # los :free se limitan a ratos en origen ("temporarily rate-l
 _POR_DEFECTO = ["nvidia/nemotron-3.5-super-vl:free", "baidu/ernie-5.5-flash-preview:free"]
 
 
+def modelos_configurados() -> list[str]:
+    return cargar_config().get("openrouter_modelos", _POR_DEFECTO)
+
+
 def _clave() -> str | None:
     return os.environ.get("OPENROUTER_API_KEY") or None
 
@@ -63,7 +67,7 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
     if not clave:
         return 20, "falta OPENROUTER_API_KEY en el entorno"
     if modelos is None:
-        modelos = cargar_config().get("openrouter_modelos", _POR_DEFECTO)
+        modelos = modelos_configurados()
     errores = []
     for modelo in modelos:
         cuerpo = {"model": modelo, "messages": [
