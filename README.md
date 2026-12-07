@@ -1,43 +1,79 @@
 # Asistente Hermes
 
-Asistente personal local construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario en Windows 11. Usa un modelo de lenguaje local (Ollama) y recurre a Claude, con topes de uso, solo cuando hace falta.
+Asistente personal construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario. Corre en un contenedor Linux (clúster k3s), usa modelos locales servidos por una cola de GPU en otra máquina de casa y recurre a OpenRouter solo con permiso expreso y sin datos privados.
 
 Qué hace:
 
 - Resume a diario el correo de dos cuentas de Gmail y pone etiquetas ya existentes. **No envía correo**: el código no tiene ninguna función de envío.
 - Propone eventos de calendario a partir de los correos y solo los crea tras confirmación.
 - Ejecuta tareas diarias (búsqueda de empleo, noticias) y responde por Telegram.
-- No molesta mientras el usuario juega: retrasa tareas y libera la GPU.
+- Si la cola de IA no está disponible, pregunta si se enciende el PC, se espera o se responde ese solo mensaje con OpenRouter.
 
-Privacidad: el correo y el calendario se procesan solo en el ordenador del usuario. Ver [PRIVACY.md](PRIVACY.md).
+Privacidad: ver [PRIVACY.md](PRIVACY.md).
 
 ## Estructura
 
-- `asistente/`: módulos Python (compuerta de tareas, topes de Claude, detección de juegos, OpenRouter de reserva).
-- `config/`: configuración, reglas del agente (`config/hermes/SOUL.md`) y ajustes de Hermes.
+- `asistente/`: módulos Python (cola de GPU, compuerta de tareas, hooks, OpenRouter, correo, calendario).
+- `config/`: configuración, reglas del agente (`config/hermes/SOUL.md`) y ajustes de Hermes (`config/hermes/ajustes.txt`).
 - `skills/`: skills propias de Hermes.
-- `scripts/aplicar.ps1`: aplica la configuración del repositorio a Hermes.
-- `docs/`: diseño y planes de implementación.
+- `scripts/aplicar.sh`: aplica la configuración del repositorio a Hermes.
+- `scripts/`: lanzadores de los hooks y de los crons.
+- `docs/`: diseño, notas y planes de implementación.
 - `evaluacion/`: pruebas de los modelos candidatos.
 
 Los secretos (`secretos/`) y el estado (`estado/`) no se versionan.
 
-## Cola de GPU: pausa manual
+## Instalación
 
-El vigía (`asistente/vigia.py`) pausa la cola de GPU (Whisper, `subs-auto`, Lingarr, modelos de Ollama) cuando hay juego, proyecto u otro uso de la GPU. CLI:
+Requiere Hermes Agent v0.23.x (`hermes` en el PATH) y Python 3.12 o superior. Con las variables de entorno de abajo definidas:
 
 ```
-.venv\Scripts\python -m asistente.cola_gpu estado [--json]   # código 10 si está pausada
-.venv\Scripts\python -m asistente.cola_gpu pausar            # pausa manual
-.venv\Scripts\python -m asistente.cola_gpu reanudar          # quita la pausa manual
+scripts/aplicar.sh
 ```
 
-- `pausar` crea `estado/cola_gpu_manual.json`; `reanudar` lo borra. Ninguna corta nada por sí misma: lo hace el vigía en su siguiente vuelta (despierta en cuanto cambia la marca).
-- La pausa manual tiene la máxima prioridad, **no se reanuda sola** y libera la GPU como un juego: descarga todos los modelos de Ollama, el hook `aviso_juego` corta los mensajes antes de cargar modelo y la compuerta retrasa las tareas ("pausa manual"). No avisa por Telegram.
-- `estado --json` devuelve `estado`, `tipo`, `motivo`, `desde`, `manual` (fecha de la pausa manual o `null`) y `cortado`. Lo lee el widget BldServer de Rainmeter (repo `home-server`).
+Hace, de forma idempotente (se puede repetir sin efectos):
+
+1. `hermes config set` por cada línea de `config/hermes/ajustes.txt`. Las variables `${COLA_URL}`, `${COLA_CA}`, `${COLA_TOKEN}` y `${ASISTENTE_DIR}` se sustituyen por el entorno; una línea con una variable vacía se omite (`COLA_URL` es obligatoria).
+2. Copia `SOUL.md`, las skills y los lanzadores de cron a `HERMES_HOME` (por defecto `~/.hermes`).
+3. Añade los hooks de `ajustes.txt` a `shell-hooks-allowlist.json`, sin tocar otras aprobaciones.
+
+## Variables de entorno
+
+Sin valores reales en el repositorio: se inyectan al contenedor (Secret o ConfigMap).
+
+| Variable | Uso |
+| --- | --- |
+| `COLA_URL` | URL https de la cola de GPU (sin `/v1`); modelo principal y comprobaciones de disponibilidad |
+| `COLA_TOKEN` | token Bearer de la cola |
+| `COLA_CA` | ruta del PEM de la CA privada de la cola |
+| `RELE_URL`, `RELE_TOKEN` | relé que enciende el PC (Wake-on-LAN) |
+| `AGENTE_URL`, `AGENTE_TOKEN` | agente del PC (estado de juegos y GPU) |
+| `OPENROUTER_API_KEY` | modelos gratuitos de OpenRouter, solo para tareas sin datos privados; sin ella no se ofrece |
+| `ASISTENTE_ESTADO` | carpeta de estado (por defecto `estado/` del repositorio); debe estar en un volumen persistente |
+| `TZ` | zona horaria del contenedor (`Atlantic/Canary`) |
+| `HERMES_HOME` | datos de Hermes (por defecto `~/.hermes`) |
+| `ASISTENTE_DIR` | ruta del repositorio en el contenedor, usada en los hooks (por defecto, el repositorio que contiene `aplicar.sh`) |
+| `PYTHONPATH` | debe incluir `ASISTENTE_DIR`: los lanzadores de cron se copian a `HERMES_HOME/scripts` y desde allí importan `asistente` |
+
+Los hooks heredan el entorno del gateway de Hermes, así que `COLA_*`, `RELE_*`, `AGENTE_*` y `ASISTENTE_ESTADO` deben estar en el entorno del proceso `gateway`, no solo en el del cliente.
+
+## Crons
+
+Son crons `--no-agent` de Hermes: ejecutan el script y entregan su salida tal cual por Telegram (vacía = silencio). `aplicar.sh` copia los lanzadores a `HERMES_HOME/scripts`, pero **no los registra**: crearlos es parte del despliegue (el destino de Telegram es un dato privado y no está en el repositorio). Con `hermes cron create <horario> --name <nombre> --script <script> --no-agent --deliver <destino>`:
+
+| Nombre | Script | Horario |
+| --- | --- | --- |
+| `pc` | `cron_pc.py` | `*/5 * * * *` |
+| `chat-pendiente` | `chat_pendiente.py` | `*/5 * * * *` |
+| `aviso-cola` | `aviso_cola.py` | `*/5 * * * *` |
+| `correo-diario` | `cron_correo.py` | una vez al día |
+| `empleo` | `cron_empleo.py` | `*/30 8-23 * * *` |
+| `noticias` | `cron_noticias.py` | `*/30 8-23 * * *` |
+
+Antes de crearlos, `hermes cron list --all` indica cuáles existen ya.
 
 ## Tests
 
 ```
-.venv\Scripts\python -m pytest -q
+.venv/bin/python -m pytest -q
 ```

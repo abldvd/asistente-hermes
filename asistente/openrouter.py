@@ -1,4 +1,4 @@
-"""Reserva para cuando Claude no está disponible: una pregunta a un modelo gratis de OpenRouter.
+"""Una pregunta a un modelo gratis de OpenRouter, para cuando la cola de IA del PC no está disponible y el usuario lo pide.
 
 SOLO para tareas sin datos privados (nunca correo, calendario ni archivos personales: lo prohíbe
 SOUL.md). Sin herramientas: es un modelo más capaz que el local para razonar sobre el texto dado.
