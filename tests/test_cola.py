@@ -153,6 +153,17 @@ def test_inactiva_desde_http_o_json_malos_es_none():
     assert cola.inactiva_desde(falso(Respuesta(200, {}, b"<html>"))) is None
 
 
+@pytest.mark.parametrize("cuerpo", [b"[]", b'"x"', b"\xff\xfe", b"<html>"])
+def test_inactiva_desde_estado_malformado_es_none(cuerpo):
+    assert cola.inactiva_desde(falso(Respuesta(200, {}, cuerpo))) is None
+
+
+def test_inactiva_desde_url_http_sigue_lanzando(monkeypatch):
+    monkeypatch.setenv("COLA_URL", "http://cola.test")
+    with pytest.raises(ValueError):
+        cola.inactiva_desde(falso())
+
+
 def test_inactiva_desde_solo_lee_el_estado():
     http = falso(ok(estado(libre_desde="2026-12-07T09:30:00+01:00")))
     cola.inactiva_desde(http)

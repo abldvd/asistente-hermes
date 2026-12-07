@@ -171,20 +171,14 @@ def inactiva_desde(http: Http = _http) -> datetime | None:
 
     None si hay trabajo, si el campo falta, es null o no se entiende, o si la cola no responde (error de
     red, TLS o HTTP): ante la duda no se afirma inactividad. Solo una configuración inválida (ValueError)
-    se propaga.
+    se propaga, y se valida antes de hablar con la cola.
     """
+    _config()  # una configuración inválida se propaga; lo demás cuenta como no inactiva
     try:
         estado = _leer_estado(http)
-    except OSError:
-        return None
-    except ValueError as e:
-        if isinstance(e, json.JSONDecodeError):
-            return None
-        raise
-    try:
         if estado.get("tarea") or estado.get("en_espera"):
             return None
         desde = datetime.fromisoformat(estado["libre_desde"])
-    except (KeyError, TypeError, ValueError):
+    except (OSError, KeyError, TypeError, ValueError):  # ValueError incluye JSON y UTF-8 malos
         return None
     return desde if desde.tzinfo is not None else None
