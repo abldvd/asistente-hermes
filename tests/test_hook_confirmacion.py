@@ -1,5 +1,6 @@
 import io
 import json
+from pathlib import Path
 
 import pytest
 
@@ -11,7 +12,7 @@ def _e(tool, **args):
     return {"hook_event_name": "pre_tool_call", "tool_name": tool, "tool_input": args}
 
 
-GM = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.gmail"
+GM = "python -m asistente.google.gmail"
 
 
 def test_comando_normal_pasa():
@@ -38,8 +39,8 @@ def test_confirmar_sugerencia_muestra_el_evento(monkeypatch):
 
 
 @pytest.mark.parametrize("tool,args", [
-    ("read_file", {"path": r"E:\asistente-hermes\secretos\google\token_seria.json"}),
-    ("terminal", {"command": "type E:\asistente-hermes\secretos\.env"}),
+    ("read_file", {"path": "secretos/google/token_seria.json"}),
+    ("terminal", {"command": "cat secretos/.env"}),
     ("terminal", {"command": "cat secretos/google/client_secret.json"}),
     ("execute_code", {"code": "from googleapiclient.discovery import build"}),
     ("execute_code", {"code": "from asistente.google.gmail import etiquetar; etiquetar(s,'seria',['a'],[],['INBOX'],True)"}),
@@ -91,7 +92,7 @@ def test_aprobacion_muestra_el_comando_completo():
 
 def test_sugerencia_muestra_detalle_y_comando(monkeypatch):
     monkeypatch.setattr(hook_confirmacion, "_detalle_sugerencia", lambda n: "Cita X")
-    cmd = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.sugerencias confirmar 4"
+    cmd = r"python -m asistente.sugerencias confirmar 4"
     m = decidir(_e("terminal", command=cmd))["message"]
     assert "Cita X" in m and cmd in m
 
@@ -99,7 +100,7 @@ def test_sugerencia_muestra_detalle_y_comando(monkeypatch):
 @pytest.mark.parametrize("tool,args", [
     ("execute_code", {"code": "import importlib; m = importlib.import_module('asist' + 'ente')"}),
     ("execute_code", {"code": "__import__('asistente')"}),
-    ("execute_code", {"code": "open('E:/asistente-hermes/secr' + 'etos/x')"}),
+    ("execute_code", {"code": "open('secr' + 'etos/x')"}),
     ("terminal", {"command": "python -c \"import importlib\""}),
     ("terminal", {"command": "python -c \"__import__('os')\""}),
 ])
@@ -135,7 +136,7 @@ def test_ofuscaciones_del_comando_se_bloquean(cmd):
 def test_cualquier_mencion_del_asistente_debe_ser_invocacion_limpia():
     assert decidir(_e("terminal", command=f"echo hola & {GM} buscar --cuenta seria --consulta x"))["action"] == "block"
     assert decidir(_e("terminal", command=f'{GM} buscar --cuenta seria --consulta "from:x newer_than:7d"')) is None
-    assert decidir(_e("terminal", command=r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.compuerta --tarea chat")) is None
+    assert decidir(_e("terminal", command=r"python -m asistente.compuerta --tarea chat")) is None
 
 
 def test_execute_code_se_bloquea_siempre():
@@ -181,7 +182,7 @@ def test_resumen_de_la_accion_va_primero():
     assert m.splitlines()[0] == "Archivar 20 correos de la cuenta personal."
     m = decidir(_e("terminal", command=f"{GM} etiquetar --cuenta seria --ids a,b --poner TRASH --confirmado"))["message"]
     assert m.splitlines()[0] == "Mandar a la papelera 2 correos de la cuenta seria."
-    cal = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.calendario"
+    cal = r"python -m asistente.google.calendario"
     m = decidir(_e("terminal", command=f'{cal} crear --cuenta personal --titulo "Dentista" --inicio 2026-11-20T10:00 --fin 2026-11-20T11:00 --confirmado'))["message"]
     assert m.splitlines()[0] == "Crear evento «Dentista» el 2026-11-20T10:00 en la cuenta personal."
 
@@ -206,13 +207,16 @@ def test_resumen_usa_el_valor_completo():
 
 
 def test_valor_mostrado_recortado_lleva_marca():
-    cal = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.calendario"
+    cal = r"python -m asistente.google.calendario"
     m = decidir(_e("terminal", command=f'{cal} crear --cuenta personal --titulo "{"x" * 200}" --inicio 2026-11-20T10:00 --fin 2026-11-20T11:00 --confirmado'))["message"]
     assert "…" in m.splitlines()[0]
 
 
-@pytest.mark.parametrize("wd,accion", [(None, "approve"), (r"E:\asistente-hermes", "approve"), ("E:/asistente-hermes/", "approve"),
-                                        (r"C:\Users\x\falso", "block"), (r"E:\asistente-hermes\docs", "block")])
+REPO = str(Path(__file__).resolve().parents[1])
+
+
+@pytest.mark.parametrize("wd,accion", [(None, "approve"), (REPO, "approve"), (REPO + "/", "approve"),
+                                        ("/home/x/falso", "block"), (REPO + "/docs", "block")])
 def test_workdir_de_las_cli_solo_el_repo(wd, accion):
     cmd = f"{GM} etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
     ti = {"command": cmd, **({"workdir": wd} if wd else {})}

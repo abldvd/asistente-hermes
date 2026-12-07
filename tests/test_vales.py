@@ -3,6 +3,7 @@ import time
 import pytest
 
 from asistente import vales
+from asistente.estado import RAIZ
 
 vales_activar_real = vales.activar
 
@@ -37,7 +38,7 @@ def test_anular_todos():
 
 
 def test_argv_de_un_comando():
-    cmd = r'E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.gmail buscar --consulta "from:x y" --confirmado'
+    cmd = r'python -m asistente.google.gmail buscar --consulta "from:x y" --confirmado'
     assert vales.argv_de(cmd) == ("asistente.google.gmail", ["buscar", "--consulta", "from:x y", "--confirmado"])
 
 
@@ -71,7 +72,7 @@ def test_cli_calendario_y_sugerencias_exigen_vale(monkeypatch):
 
 def test_hook_emite_vale_al_pedir_aprobacion():
     from asistente.hook_confirmacion import decidir
-    cmd = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
+    cmd = r"python -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
     assert decidir({"tool_name": "terminal", "tool_input": {"command": cmd}})["action"] == "approve"
     vales.activar_pendientes()
     assert vales.consumir("asistente.google.gmail",
@@ -129,7 +130,7 @@ def test_hook_aprobacion_activa_si_se_aprueba_y_falla_cerrado(monkeypatch):
 
 def test_hook_bloquea_tocar_la_carpeta_de_vales():
     from asistente.hook_confirmacion import decidir
-    for tool, args in [("write_file", {"path": r"E:\asistente-hermes\estado\vales\a.json", "content": "{}"}),
+    for tool, args in [("write_file", {"path": "estado/vales/a.json", "content": "{}"}),
                        ("terminal", {"command": "dir estado" + chr(92) + "vales"})]:
         assert decidir({"tool_name": tool, "tool_input": args})["action"] == "block"
 
@@ -174,7 +175,7 @@ def test_consumo_atomico_solo_una_vez(monkeypatch):
     assert not list(vales._dir().glob("*"))  # no quedan restos
 
 
-@pytest.mark.parametrize("cmd", ["type estado" + chr(92) + "v*les" + chr(92) + "x", "dir E:/asistente-hermes/estado/*",
+@pytest.mark.parametrize("cmd", ["type estado" + chr(92) + "v*les" + chr(92) + "x", "ls estado/*",
                                  "type secr?tos" + chr(92) + ".env", "dir .." + chr(92) + "estado" + chr(92) + "vales"])
 def test_comodines_en_rutas_sensibles_se_bloquean(cmd):
     from asistente.hook_confirmacion import decidir
@@ -198,7 +199,7 @@ def test_vigencia_cubre_el_tiempo_de_espera_de_hermes():
 
 def test_rule_key_no_se_repite_para_el_mismo_comando():
     from asistente.hook_confirmacion import decidir
-    cmd = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
+    cmd = r"python -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
     a = decidir({"tool_name": "terminal", "tool_input": {"command": cmd}})["rule_key"]
     b = decidir({"tool_name": "terminal", "tool_input": {"command": cmd}})["rule_key"]
     assert a != b  # "session"/"always" no deben saltarse el post_approval_response
@@ -206,7 +207,7 @@ def test_rule_key_no_se_repite_para_el_mismo_comando():
 
 def test_workdir_no_rompe_la_confirmacion():
     from asistente.hook_confirmacion import decidir
-    cmd = r"E:\asistente-hermes\.venv\Scripts\python.exe -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
-    r = decidir({"tool_name": "terminal", "tool_input": {"command": cmd, "workdir": r"E:\asistente-hermes", "notify": "x"}})
+    cmd = r"python -m asistente.google.gmail etiquetar --cuenta seria --ids a --quitar INBOX --confirmado"
+    r = decidir({"tool_name": "terminal", "tool_input": {"command": cmd, "workdir": str(RAIZ), "notify": "x"}})
     assert r["action"] == "approve"
-    assert decidir({"tool_name": "terminal", "tool_input": {"command": "dir", "workdir": "E:/asistente-hermes/secretos/"}})["action"] == "block"
+    assert decidir({"tool_name": "terminal", "tool_input": {"command": "ls", "workdir": f"{RAIZ}/secretos/"}})["action"] == "block"

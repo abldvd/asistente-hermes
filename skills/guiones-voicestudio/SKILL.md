@@ -2,7 +2,7 @@
 name: guiones-voicestudio
 description: "Guiones expresivos para VoiceStudio: parodia de un libro con un personaje propuesto, audiolibro fiel de un libro, discurso o presentación (desde un texto del usuario o desde notas). Resume y escribe con un modelo local de Ollama, capítulo a capítulo, y genera el audio en VoiceStudio."
 version: 1.0.0
-platforms: [windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [VoiceStudio, Audiolibro, Guion, Parodia, TTS]
@@ -12,18 +12,18 @@ metadata:
 
 ## Herramientas
 
-- `PY` = `E:\asistente-hermes\.venv\Scripts\python.exe`. Ejecuta siempre con `E:\asistente-hermes` como directorio de trabajo.
+- `PY` = `python`. Ejecuta siempre desde la carpeta del repositorio del asistente.
 - `SKILL` = la carpeta de esta skill (`skill_dir` en `skill_view`).
-- `PY SKILL\scripts\llamar.py --modelo M --prompt P.txt --salida S.md [--num-ctx 32768]`: una llamada aislada a Ollama. Cada capítulo va en **su propia llamada**: así el texto del libro no pasa nunca por tu contexto.
-- `PY SKILL\scripts\vs.py <subcomando>`: VoiceStudio. Subcomandos: `motores`, `importar`, `validar`, `plan`, `perfiles`, `unir`, `comparar`, `renderizar`, `trabajos`, `reanudar` (el detalle está en la cabecera del script).
+- `PY SKILL/scripts/llamar.py --modelo M --prompt P.txt --salida S.md [--num-ctx 32768]`: una llamada aislada a Ollama. Cada capítulo va en **su propia llamada**: así el texto del libro no pasa nunca por tu contexto.
+- `PY SKILL/scripts/vs.py <subcomando>`: VoiceStudio. Subcomandos: `motores`, `importar`, `validar`, `plan`, `perfiles`, `unir`, `comparar`, `renderizar`, `trabajos`, `reanudar` (el detalle está en la cabecera del script).
 - Lee `references/expresividad.md` y `references/prompts.md` con `skill_view` antes de escribir cualquier prompt.
 - Códigos de salida de los scripts: 0 ok; 20 denegado (motor activo distinto): díselo al usuario y espera, no reintentes; 21 error: enséñale el mensaje.
 
 ## Reglas
 
 - **No leas los capítulos ni el libro.** Trabaja con rutas. Tú solo lees el índice, los resúmenes cuando hagan falta para la biblia, la biblia, las recapitulaciones y las salidas JSON.
-- Proyecto en `E:\asistente-hermes\estado\guiones\<nombre-corto>\`. Guarda en `progreso.json` las respuestas iniciales y el último paso terminado. **Retomar:** si el proyecto ya existe, lee `progreso.json` y continúa; un archivo de salida que ya existe es un paso hecho, salvo que el usuario pida rehacerlo.
-- Prompts en `prompts\<paso>-NN.txt` dentro del proyecto. Escribe cada prompt completo: el modelo no ve nada más.
+- Proyecto en `estado/guiones/<nombre-corto>/`. Guarda en `progreso.json` las respuestas iniciales y el último paso terminado. **Retomar:** si el proyecto ya existe, lee `progreso.json` y continúa; un archivo de salida que ya existe es un paso hecho, salvo que el usuario pida rehacerlo.
+- Prompts en `prompts/<paso>-NN.txt` dentro del proyecto. Escribe cada prompt completo: el modelo no ve nada más.
 - Después de cada guion o capítulo escrito por el modelo: `vs.py validar --guion F --motor ID --voces "Narrador,..."`. Apunta los avisos en `progreso.json` y resúmelos al final.
 - Durante los bucles largos, avisa al usuario cada 5 capítulos con una línea («Capítulo 10/26 hecho»).
 - El modelo por defecto para resumir y escribir es `hf.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF:Q4_K_M` (mejor, más lento). El rápido es `defiant-fable-uncensored:9b-q6_K`. Ofrece los dos.
@@ -51,7 +51,7 @@ metadata:
 5. **Unir:** `vs.py unir --carpeta PROYECTO\guion --salida PROYECTO\guion-final.md`, luego `vs.py validar` sobre el resultado y `vs.py plan --guion ...`. Comprueba que el número de capítulos coincide con el índice.
 6. **Voces:** enseña el reparto (nombre y cómo suena) y los consejos de `expresividad.md`. Pide al usuario que cree en VoiceStudio una voz con **exactamente** cada nombre y que deje activo el motor elegido. `vs.py perfiles` te dice cuáles faltan.
 7. **Generar el audio**, cuando el usuario lo confirme:
-   - `PY SKILL\scripts\llamar.py --modelo M --descargar` (libera la GPU: Ollama y VoiceStudio no caben a la vez).
+   - `PY SKILL/scripts/llamar.py --modelo M --descargar` (libera la GPU: Ollama y VoiceStudio no caben a la vez).
    - `vs.py renderizar --guion PROYECTO\guion-final.md --motor ID`, **con la herramienta terminal en segundo plano** (`background=true`, `notify_on_complete=true`).
    - Al terminar, da la ruta del audio (`salida`). Si se corta, `vs.py trabajos` y `vs.py reanudar --id ...`.
 

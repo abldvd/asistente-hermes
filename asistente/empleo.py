@@ -1,7 +1,6 @@
 """Cron `empleo` (--no-agent): lanza el Job Hunter detrás de la compuerta y resume el día.
 
-Su salida se entrega tal cual por Telegram (tema Empleo); vacía = silencio. El Job Hunter sigue
-usando `claude -p` por dentro, por eso la compuerta exige cuota de Claude.
+Su salida se entrega tal cual por Telegram (tema Empleo); vacía = silencio.
 """
 from __future__ import annotations
 

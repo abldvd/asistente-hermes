@@ -1,7 +1,8 @@
 """Lanzador del hook pre_tool_call de confirmación humana (se ejecuta con el Python del venv)."""
 import sys
+from pathlib import Path
 
-sys.path.insert(0, r"E:\asistente-hermes")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from asistente.hook_confirmacion import main  # noqa: E402
 
 sys.exit(main())

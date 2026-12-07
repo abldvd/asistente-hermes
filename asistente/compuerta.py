@@ -104,7 +104,7 @@ def terminar(tarea: str) -> None:
         escribir_json(clave, est)
 
 
-def gpu_impedida(cfg: dict) -> list[str]:
+def gpu_impedida() -> list[str]:
     """Motivos por los que la GPU no está disponible ahora (ninguno hasta conectar la cola externa)."""
     return []
 
@@ -118,7 +118,7 @@ def consultar(tarea: str, usa_gpu: bool = True) -> tuple[str, str]:
     ahora = datetime.now()
     previo = leer_json(clave, {})
     est = _estado_de_hoy(previo if isinstance(previo, dict) else {}, ahora.date())
-    motivos = gpu_impedida(cfg) if usa_gpu else []
+    motivos = gpu_impedida() if usa_gpu else []
     vivo = _marca_viva(est, ahora, cfg.get("en_curso_max_h", EN_CURSO_MAX_H))
     decision, est = decidir(tarea, ahora, bool(motivos), est, cfg["retraso_max_h"], vivo)
     if decision == "EJECUTAR":

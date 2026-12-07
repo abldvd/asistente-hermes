@@ -67,13 +67,13 @@ def test_antes_de_desde_silencio(cfg, monkeypatch):
 
 
 def test_ejecutar_espera_silencio(cfg, monkeypatch):
-    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("ESPERAR", "juego abierto"))
+    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("ESPERAR", "GPU ocupada"))
     assert empleo.ejecutar(AHORA, lanzar=lambda *a: pytest.fail("no debe lanzar")) == ""
 
 
 def test_ejecutar_saltar_avisa(cfg, monkeypatch):
-    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("SALTAR", "juego abierto"))
-    assert empleo.ejecutar(AHORA) == "⏭️ Job Hunter de hoy saltado: juego abierto"
+    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("SALTAR", "GPU ocupada"))
+    assert empleo.ejecutar(AHORA) == "⏭️ Job Hunter de hoy saltado: GPU ocupada"
 
 
 def test_ejecutar_lanza_y_marca_hecho(cfg, monkeypatch, tmp_path):

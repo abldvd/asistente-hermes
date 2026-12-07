@@ -72,7 +72,7 @@ class Falso:
             return self.relaciones
         return self.propuesta
 
-    def _consultar(self, tarea, requiere_claude=False, usa_gpu=True):
+    def _consultar(self, tarea, usa_gpu=True):
         self.consultas.append((tarea, usa_gpu))
         if not usa_gpu:
             return "EJECUTAR", ""

@@ -30,25 +30,25 @@ _BLOQUEO = re.compile(
 # En código propio (execute_code o python -c) ni siquiera se permite nombrar estas cosas.
 _CODIGO_PROHIBIDO = re.compile(r"asistente|importlib|__import__|secretos|secr['\"]|google|exec\(|eval\(",
                                re.IGNORECASE)
-_PYTHON_C = re.compile(r"python(\.exe)?[\"']?\s+(-\w+\s+)*-c\b", re.IGNORECASE)
+_PYTHON_C = re.compile(r"python3?[\"']?\s+(-\w+\s+)*-c\b", re.IGNORECASE)
 _CONFIRMADO = re.compile(r"--conf\w*", re.IGNORECASE)  # incluye abreviaturas
 _CONFIRMAR_SUG = re.compile(r"asistente\.sugerencias\s+confirmar\s+(\d+)")
 # Una única invocación limpia de una CLI del asistente, sin encadenar ni redirigir nada.
 _UNA_INVOCACION = re.compile(
-    r'^\s*(?:"?[A-Za-z]:[\\/][^"\s;&|<>`$]*python(?:\.exe)?"?|python(?:\.exe)?|PY)'
+    r'^\s*(?:"?/[^"\s;&|<>`$]*python3?"?|python3?|PY)'
     r"\s+-m\s+asistente\.(?:google\.(?:gmail|calendario)|sugerencias)\s+"
     r"""[^;&|<>`$\r\n^%]*$""")
 # Cualquier CLI del asistente (compuerta, correo_diario...), también una sola invocación limpia.
 _INVOCACION_ASISTENTE = re.compile(
-    r'^\s*(?:"?[A-Za-z]:[\\/][^"\s;&|<>`$]*python(?:\.exe)?"?|python(?:\.exe)?|PY)'
+    r'^\s*(?:"?/[^"\s;&|<>`$]*python3?"?|python3?|PY)'
     r"\s+-m\s+asistente\.[\w.]+(?:\s+[^;&|<>`$\r\n^%]*)?$")
-# "asistente" como módulo (no la carpeta E:\asistente-hermes), tras quitar lo que cmd ignora.
+# "asistente" como módulo (no la carpeta asistente-hermes), tras quitar los caracteres de ofuscación.
 _MENCION = re.compile(r"asistente(?!-hermes)", re.IGNORECASE)
 _OFUSCACION = re.compile(r'[\^`]|""')
 _REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 _MAX_COMANDO = 1000
 _OPCIONES_CON = {"--confirmado", "--consulta"}  # opciones reales que empiezan por --con
-_TERMINAL = {"terminal", "shell", "bash", "powershell"}
+_TERMINAL = {"terminal", "shell", "bash"}
 
 
 def _textos(valor) -> list[str]:
@@ -142,9 +142,9 @@ def decidir(entrada: dict) -> dict | None:
     if herramienta in _TERMINAL and _MENCION.search(_OFUSCACION.sub("", texto)):
         # Falla cerrado: todo lo que toque el asistente es una invocación limpia, sin trucos de shell.
         wd = entrada_tool.get("workdir") if isinstance(entrada_tool, dict) else None
-        if wd and os.path.normcase(os.path.normpath(str(wd))) != os.path.normcase(_REPO):
+        if wd and os.path.normpath(str(wd)) != _REPO:
             # Otro directorio podría contener un paquete `asistente` falso que `python -m` importaría.
-            return _bloquear("Las CLI del asistente solo se lanzan desde E:\\asistente-hermes (o sin workdir).")
+            return _bloquear("Las CLI del asistente solo se lanzan desde la carpeta del repositorio (o sin workdir).")
         comando = texto.strip()
         if any(not (c.isprintable() or c == " ") for c in comando):
             return _bloquear("Comando con caracteres de control no permitido.")

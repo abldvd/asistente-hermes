@@ -47,7 +47,7 @@ def test_cli_codigos_y_marcar_hecho(monkeypatch, capsys):
     assert "DECISION: EJECUTAR" in capsys.readouterr().out
     assert compuerta.main(["--tarea", "prueba", "--hecho"]) == 0
     assert compuerta.main(["--tarea", "prueba"]) == 12
-    monkeypatch.setattr(compuerta, "gpu_impedida", lambda cfg: ["GPU ocupada"])
+    monkeypatch.setattr(compuerta, "gpu_impedida", lambda: ["GPU ocupada"])
     assert compuerta.main(["--tarea", "otra"]) == 10
 
 
@@ -147,11 +147,11 @@ def test_pid_vivo_propio():
 
 def test_consultar_espera_si_la_gpu_esta_impedida(monkeypatch):
     _sin_impedimentos(monkeypatch)
-    monkeypatch.setattr(compuerta, "gpu_impedida", lambda cfg: ["GPU ocupada"])
+    monkeypatch.setattr(compuerta, "gpu_impedida", lambda: ["GPU ocupada"])
     assert compuerta.consultar("t") == ("ESPERAR", "GPU ocupada")
 
 
 def test_usa_gpu_false_ignora_la_gpu_impedida(monkeypatch):
     _sin_impedimentos(monkeypatch)
-    monkeypatch.setattr(compuerta, "gpu_impedida", lambda cfg: ["GPU ocupada"])
+    monkeypatch.setattr(compuerta, "gpu_impedida", lambda: ["GPU ocupada"])
     assert compuerta.consultar("t", usa_gpu=False)[0] == "EJECUTAR"
