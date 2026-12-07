@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Callable, NamedTuple
 
 _ESTADO = "/cola/v1/estado"
+_EVENTOS = "/cola/v1/eventos"
 _TIMEOUT_ESTADO_S = 10
 
 
@@ -130,6 +131,17 @@ def _leer_estado(http: Http) -> dict:
     if not isinstance(datos, dict):
         raise ValueError("estado de la cola no válido")
     return datos
+
+
+def eventos(desde: int, http: Http = _http) -> list[dict]:
+    """Eventos de la cola con número mayor que `desde`, en orden; el servidor devuelve como mucho 500."""
+    r = _llamar("GET", f"{_EVENTOS}?desde={int(desde)}", None, _TIMEOUT_ESTADO_S, http)
+    if r.estado != 200:
+        raise ColaError(f"eventos de la cola: HTTP {r.estado}")
+    lista = json.loads(r.cuerpo)["eventos"]
+    if not isinstance(lista, list) or not all(isinstance(e, dict) and type(e.get("n")) is int for e in lista):
+        raise ValueError("eventos de la cola no válidos")
+    return lista
 
 
 def disponibilidad(http: Http = _http) -> Disponibilidad:

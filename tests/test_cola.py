@@ -122,6 +122,21 @@ def test_peticion_otro_error_http_lanza_cola_error():
         cola.peticion("/api/chat", {}, http=falso(Respuesta(401, {}, b"{}")))
 
 
+def test_eventos_pide_desde_y_devuelve_la_lista():
+    http = falso(ok({"eventos": [{"n": 4, "t": "x", "tipo": "parada"}], "ultimo": 4}))
+    assert cola.eventos(3, http) == [{"n": 4, "t": "x", "tipo": "parada"}]
+    metodo, url, cab, _, _ = http.llamadas[0]
+    assert (metodo, url) == ("GET", "https://cola.test:11434/cola/v1/eventos?desde=3")
+    assert cab["Authorization"] == "Bearer tok-secreto"
+
+
+def test_eventos_error_http_o_formato_invalido():
+    with pytest.raises(cola.ColaError):
+        cola.eventos(0, falso(Respuesta(500, {}, b"")))
+    with pytest.raises(ValueError):
+        cola.eventos(0, falso(ok({"eventos": [{"sin": "n"}]})))
+
+
 def test_inactiva_desde_devuelve_libre_desde():
     d = cola.inactiva_desde(falso(ok(estado(libre_desde="2026-12-07T09:30:00+01:00"))))
     assert d.isoformat() == "2026-12-07T09:30:00+01:00"
