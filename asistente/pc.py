@@ -93,11 +93,19 @@ def _cola_responde(http: Http) -> bool:
     return cola.disponibilidad(http) not in (cola.Disponibilidad.APAGADO, cola.Disponibilidad.ERROR)
 
 
+def _arranque_posterior(arranque: str, despertado_en: str) -> bool:
+    try:
+        return _fecha(arranque) > _fecha(despertado_en)
+    except (TypeError, ValueError):
+        return False
+
+
 def asegurar_encendido(ahora: datetime, estado: dict, http: Http = _http,
                        puede_despertar: bool = True) -> tuple[str, dict]:
-    """LISTO, DESPERTANDO o NO_RESPONDE (esta última una sola vez por espera).
+    """LISTO, DESPERTANDO, NO_RESPONDE (una sola vez por espera) o APAGADO.
 
-    Con puede_despertar=False solo sigue una espera ya iniciada: nunca llama al relé.
+    Con puede_despertar=False solo sigue una espera ya iniciada y nunca llama al relé; sin espera en
+    curso y con la cola muda devuelve APAGADO, sin tocar el estado.
     """
     est = {**_INICIAL, **estado}
     if _cola_responde(http):
@@ -106,13 +114,16 @@ def asegurar_encendido(ahora: datetime, estado: dict, http: Http = _http,
             return "LISTO", est
         agente = estado_agente(http)
         if agente is not None:
-            est.update(encendido_por_hermes=True, arranque=agente["arranque"], sesion_vista=False,
-                       despertado_en=None, aviso_no_responde=False)
+            # Por qué: un arranque anterior al despertar lo hizo el usuario, no Hermes.
+            suyo = _arranque_posterior(agente["arranque"], est["despertado_en"])
+            est.update(encendido_por_hermes=suyo, despertado_en=None, aviso_no_responde=False)
+            if suyo:
+                est.update(arranque=agente["arranque"], sesion_vista=False)
         return "LISTO", est
     if est["despertado_en"] is None:
         if not puede_despertar:
-            return "NO_RESPONDE", est
-        # Por qué: la marca se pone aunque el relé falle, para que el fallo salga como NO_RESPONDE y no se reintente en cada llamada.
+            return "APAGADO", est
+        # Por qué: se marca aunque el relé falle; así el fallo sale como NO_RESPONDE.
         despertar(http)
         est.update(despertado_en=ahora.isoformat(), aviso_no_responde=False)
         return "DESPERTANDO", est
@@ -133,7 +144,8 @@ def decidir_apagado(ahora: datetime, estado: dict, agente: dict, inactiva: datet
     if agente["arranque"] != est["arranque"]:
         est["encendido_por_hermes"] = False
         return False, est
-    if agente["sesion"]:
+    # Por qué: sin hubo_sesion no se sabe si hubo una sesión ya cerrada; ante la duda no se apaga.
+    if agente["sesion"] or agente.get("hubo_sesion", True):
         est["sesion_vista"] = True
         return False, est
     apagar_ya = (est["encendido_por_hermes"] and not est["sesion_vista"] and inactiva is not None

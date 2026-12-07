@@ -155,7 +155,7 @@ def test_cola_viva_con_marca_de_hermes_no_la_pierde():
     assert est["encendido_por_hermes"] is True
 
 
-AG = {"sesion": False, "arranque": ARR}
+AG = {"sesion": False, "hubo_sesion": False, "arranque": ARR}
 ELLA = estado_pc(encendido_por_hermes=True, arranque=ARR)
 
 
@@ -174,6 +174,37 @@ def test_no_apaga_si_hubo_sesion():
     assert est["sesion_vista"] is True
     ok, _ = pc.decidir_apagado(T0, est, AG, T0 - timedelta(hours=2))
     assert ok is False
+
+
+def test_no_apaga_si_hubo_sesion_ya_cerrada():
+    ok, est = pc.decidir_apagado(T0, ELLA, {**AG, "hubo_sesion": True}, T0 - timedelta(hours=2))
+    assert ok is False
+    assert est["sesion_vista"] is True
+
+
+def test_no_apaga_si_falta_hubo_sesion():
+    ok, _ = pc.decidir_apagado(T0, ELLA, {"sesion": False, "arranque": ARR}, T0 - timedelta(hours=2))
+    assert ok is False
+
+
+def test_cola_viva_con_arranque_anterior_al_despertar_no_es_de_hermes():
+    http = red(cola=True, agente={"sesion": True, "hubo_sesion": True, "arranque": "2026-12-07T09:00:00+00:00"})
+    r, est = pc.asegurar_encendido(T0 + timedelta(minutes=3), estado_pc(despertado_en=T0.isoformat()), http=http)
+    assert r == "LISTO"
+    assert est["encendido_por_hermes"] is False
+    assert est["despertado_en"] is None and est["sesion_vista"] is False
+
+
+def test_cola_viva_con_agente_mudo_tras_despertar_conserva_la_espera():
+    est0 = estado_pc(despertado_en=T0.isoformat())
+    r, est = pc.asegurar_encendido(T0 + timedelta(minutes=3), est0, http=red(cola=True, agente=None))
+    assert r == "LISTO"
+    assert est["despertado_en"] == T0.isoformat() and est["encendido_por_hermes"] is False
+
+
+def test_sin_espera_y_sin_permiso_devuelve_apagado_sin_tocar_nada():
+    r, est = pc.asegurar_encendido(T0, estado_pc(), http=red(cola=None), puede_despertar=False)
+    assert r == "APAGADO" and est == estado_pc()
 
 
 def test_no_apaga_si_no_lo_encendio():
