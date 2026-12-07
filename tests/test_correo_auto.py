@@ -17,7 +17,7 @@ LOTES = [{"cuenta": "seria", "correos": [{"id": "m1", "de": "a", "asunto": "x", 
 @pytest.fixture
 def entorno(monkeypatch):
     reg = {"etiquetas": [], "sugerencias": [], "cerrado": False}
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("EJECUTAR", ""))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda *a: ("EJECUTAR", ""))
     monkeypatch.setattr(correo_auto, "recolectar_todo", lambda ahora: (LOTES, {"seria": 10, "personal": 20}))
     monkeypatch.setattr(correo_auto, "servicio", lambda c, a: c)
     def etiquetar(svc, cuenta, ids, poner, quitar, confirmado):
@@ -74,12 +74,12 @@ def test_json_invalido_no_cierra_y_avisa_una_vez(entorno):
 
 
 def test_esperar_es_silencioso(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("ESPERAR", "GPU ocupada"))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda *a: ("ESPERAR", "GPU ocupada"))
     assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
 
 
 def test_avisar_avisa(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("AVISAR", "Llevo 24 h sin poder hacer correo: GPU ocupada"))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda *a: ("AVISAR", "Llevo 24 h sin poder hacer correo: GPU ocupada"))
     assert "GPU ocupada" in correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no"))
 
 
@@ -97,7 +97,7 @@ def test_error_de_cuenta_aparece_en_el_mensaje(monkeypatch, entorno):
 
 
 def test_error_inesperado_avisa_una_vez_al_dia(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: (_ for _ in ()).throw(AttributeError("x")))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda *a: (_ for _ in ()).throw(AttributeError("x")))
     assert "no pude" in correo_auto.ejecutar_seguro(AHORA).lower()
     assert correo_auto.ejecutar_seguro(AHORA) == ""
 
@@ -128,3 +128,28 @@ def test_correo_no_deja_en_curso(monkeypatch):
     monkeypatch.setattr(correo_auto, "cerrar_lote", lambda: None)
     correo_auto.ejecutar_seguro(datetime(2026, 11, 27, 9, 0))
     assert "en_curso" not in correo_auto.leer_json(f"compuerta_{TAREA}", {})
+
+
+def _compuerta_espiada(monkeypatch, decision_sin_permiso, decision_con_permiso):
+    llamadas = []
+
+    def compuerta(puede_despertar=False):
+        llamadas.append(puede_despertar)
+        return (decision_con_permiso if puede_despertar else decision_sin_permiso), ""
+
+    monkeypatch.setattr(correo_auto, "_compuerta", compuerta)
+    return llamadas
+
+
+def test_pc_apagado_y_sin_correo_no_despierta_el_pc(monkeypatch, entorno):
+    llamadas = _compuerta_espiada(monkeypatch, "ESPERAR", "ESPERAR")
+    monkeypatch.setattr(correo_auto, "recolectar_todo", lambda ahora: (
+        [{"cuenta": "seria", "correos": [], "omitidos": 0, "hasta_ts": 1}], {"seria": 1}))
+    assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
+    assert llamadas == [False] and entorno["cerrado"]
+
+
+def test_pc_apagado_con_correo_pide_despertarlo_una_vez(monkeypatch, entorno):
+    llamadas = _compuerta_espiada(monkeypatch, "ESPERAR", "ESPERAR")
+    assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
+    assert llamadas == [False, True]

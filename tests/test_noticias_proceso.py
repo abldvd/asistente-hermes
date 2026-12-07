@@ -72,7 +72,7 @@ class Falso:
             return self.relaciones
         return self.propuesta
 
-    def _consultar(self, tarea, usa_gpu=True):
+    def _consultar(self, tarea, usa_gpu=True, puede_despertar=False):
         self.consultas.append((tarea, usa_gpu))
         if not usa_gpu:
             return "EJECUTAR", ""
@@ -178,7 +178,8 @@ def test_wiki_avisa_y_sigue_pendiente(tmp_path):
     r = proceso.ejecutar(AHORA, f.deps())
     assert "⚠️ GPU ocupada" in r
     f.gpu = "EJECUTAR"
-    assert "⚠️" not in proceso.ejecutar(AHORA.replace(hour=11), f.deps())
+    assert proceso.ejecutar(AHORA.replace(hour=11), f.deps()).startswith("💡 Propuestas")
+
 
 def test_paginas_inventadas_no_relacionan(tmp_path):
     f = Falso(tmp_path)

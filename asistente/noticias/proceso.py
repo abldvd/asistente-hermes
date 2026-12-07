@@ -286,7 +286,7 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
     previos = filtro.titulares_previos(hist, hoy, cfg["titulares_previos_dias"])
     res = resumir(items, previos, cfg, deps.openrouter, None)
     if res is None:
-        decision, motivos = deps.consultar(TAREA_RESUMEN)
+        decision, motivos = deps.consultar(TAREA_RESUMEN, puede_despertar=True)
         if decision == "AVISAR":
             return f"⚠️ {motivos}"
         if decision == "EJECUTAR":
@@ -309,7 +309,7 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
 
 
 def _paso_wiki(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path | None) -> str:
-    decision, motivos = deps.consultar(TAREA_WIKI)
+    decision, motivos = deps.consultar(TAREA_WIKI, puede_despertar=True)
     if decision == "AVISAR":
         return f"⚠️ {motivos}"
     if decision != "EJECUTAR":

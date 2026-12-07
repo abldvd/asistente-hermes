@@ -42,8 +42,8 @@ ESQUEMA = {
 }
 
 
-def _compuerta() -> tuple[str, str]:
-    return consultar(TAREA)
+def _compuerta(puede_despertar: bool = False) -> tuple[str, str]:
+    return consultar(TAREA, puede_despertar=puede_despertar)
 
 
 def _instrucciones(cfg: dict, ahora: datetime) -> str:
@@ -99,16 +99,29 @@ def _aviso_fallo(motivo: str, ahora: datetime) -> str:
     return f"No pude resumir el correo ({motivo}). Lo reintento en la próxima media hora."
 
 
+def _hay_correo(lotes: list[dict]) -> bool:
+    return any(l.get("correos") or "error" in l for l in lotes)
+
+
 def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_cola) -> str:
-    decision, motivos = _compuerta()
+    decision, motivos = _compuerta(False)
+    lotes = None
+    if decision == "ESPERAR":
+        # Por qué: el PC solo se enciende si hay correo que procesar; este cron corre cada media hora.
+        lotes, _ = recolectar_todo(ahora)
+        if not _hay_correo(lotes):
+            cerrar_lote()
+            return ""
+        decision, motivos = _compuerta(True)
     if decision == "AVISAR":
         return motivos
     if decision != "EJECUTAR":
         return ""
-    lotes, _ = recolectar_todo(ahora)
-    if not any(l.get("correos") or "error" in l for l in lotes):
-        cerrar_lote()
-        return ""
+    if lotes is None:
+        lotes, _ = recolectar_todo(ahora)
+        if not _hay_correo(lotes):
+            cerrar_lote()
+            return ""
     cfg = cargar_correo_cfg()
     mensajes = [{"role": "system", "content": _instrucciones(cfg, ahora)},
                 {"role": "user", "content": formatear_lote(lotes)}]

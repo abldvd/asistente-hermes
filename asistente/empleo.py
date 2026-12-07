@@ -74,7 +74,7 @@ def ejecutar(ahora: datetime, lanzar: Callable[[Path, Path, int], int] = lanzar_
     cfg = _cfg()
     if ahora.time() < time.fromisoformat(cfg["desde"]):
         return ""
-    decision, motivos = consultar(TAREA)
+    decision, motivos = consultar(TAREA, puede_despertar=True)
     if decision == "AVISAR":
         return f"⚠️ {motivos}"
     if decision != "EJECUTAR":

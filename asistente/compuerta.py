@@ -13,6 +13,7 @@ más de en_curso_max_h horas no bloquea.
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -120,29 +121,41 @@ def terminar(tarea: str) -> None:
         escribir_json(clave, est)
 
 
-def _disponibilidad() -> tuple[Disponibilidad, str]:
-    """Estado de la cola y su motivo; si el PC está apagado lo enciende (los crons sí despiertan el PC)."""
-    disp = cola.disponibilidad()
-    if disp is not Disponibilidad.APAGADO:
-        return disp, MOTIVOS[disp]
-    resultado, est = pc.asegurar_encendido(datetime.now(timezone.utc), leer_json("pc", {}), puede_despertar=True)
-    escribir_json("pc", est)
-    if resultado == "LISTO":
+def _disponibilidad(puede_despertar: bool) -> tuple[Disponibilidad, str, bool]:
+    """Estado de la cola, su motivo y si hay que avisar de que el PC no enciende.
+
+    Solo enciende el PC (si está apagado) con puede_despertar=True."""
+    try:
         disp = cola.disponibilidad()
-        return disp, MOTIVOS[disp]
-    return Disponibilidad.APAGADO, MOTIVOS_PC.get(resultado, MOTIVOS[Disponibilidad.APAGADO])
+        if disp is not Disponibilidad.APAGADO or not puede_despertar:
+            return disp, MOTIVOS[disp], False
+        resultado, est = pc.asegurar_encendido(datetime.now(timezone.utc), leer_json("pc", {}), puede_despertar=True)
+        escribir_json("pc", est)
+        if resultado == "LISTO":
+            disp = cola.disponibilidad()
+            return disp, MOTIVOS[disp], False
+    except ValueError as e:
+        # Por qué: una variable de entorno ausente no debe tumbar el cron; se espera y queda en el log.
+        logging.error("compuerta: configuración de la cola o del PC incompleta: %s", e)
+        return Disponibilidad.ERROR, MOTIVOS[Disponibilidad.ERROR], False
+    return (Disponibilidad.APAGADO, MOTIVOS_PC.get(resultado, MOTIVOS[Disponibilidad.APAGADO]),
+            resultado == "NO_RESPONDE")
 
 
-def consultar(tarea: str, usa_gpu: bool = True) -> tuple[str, str]:
+def consultar(tarea: str, usa_gpu: bool = True, puede_despertar: bool = False) -> tuple[str, str]:
     """Decide y guarda el estado. Devuelve (decisión, motivo legible; con AVISAR, el texto del aviso).
 
-    usa_gpu=False: la tarea no carga modelos locales, así que la cola no la retrasa."""
+    usa_gpu=False: la tarea no carga modelos locales, así que la cola no la retrasa.
+    puede_despertar: solo con True se enciende el PC apagado; con False espera sin tocar el relé."""
     cfg = cargar_config()
     clave = f"compuerta_{tarea}"
     ahora = datetime.now()
     previo = leer_json(clave, {})
     est = _estado_de_hoy(previo if isinstance(previo, dict) else {}, ahora.date())
-    disp, motivo = _disponibilidad() if usa_gpu else (Disponibilidad.LIBRE, MOTIVOS[Disponibilidad.LIBRE])
+    if usa_gpu:
+        disp, motivo, no_enciende = _disponibilidad(puede_despertar)
+    else:
+        disp, motivo, no_enciende = Disponibilidad.LIBRE, MOTIVOS[Disponibilidad.LIBRE], False
     vivo = _marca_viva(est, ahora, cfg.get("en_curso_max_h", EN_CURSO_MAX_H))
     aviso_h = cfg.get("aviso_h", AVISO_H)
     decision, est = decidir(tarea, ahora, disp, est, aviso_h, vivo)
@@ -151,6 +164,9 @@ def consultar(tarea: str, usa_gpu: bool = True) -> tuple[str, str]:
     escribir_json(clave, est)
     if decision == "AVISAR":
         motivo = f"Llevo {aviso_h:g} h sin poder hacer {tarea}: {motivo}"
+    elif no_enciende and decision == "ESPERAR":
+        # Por qué: asegurar_encendido devuelve NO_RESPONDE una sola vez por espera, así que el aviso no se repite.
+        decision, motivo = "AVISAR", pc.AVISO_NO_ENCIENDE
     return decision, motivo
 
 

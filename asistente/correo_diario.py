@@ -23,7 +23,7 @@ _FILTRO = "-in:spam -in:trash -in:sent -in:drafts"
 
 
 def _compuerta() -> tuple[str, str]:
-    return consultar(TAREA)
+    return consultar(TAREA, puede_despertar=True)
 
 
 def recolectar(cuenta: str, svc, ahora: datetime, cfg: dict) -> dict:
