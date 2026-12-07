@@ -15,6 +15,7 @@ from asistente.estado import escribir_json, leer_json
 ESTADO = "aviso_cola"
 _AVISABLES = {"juego": "juego abierto", "uso_externo": "proyecto usando la GPU"}
 _PAGINA = 500
+_FUTURO = 10**18 - 1
 _FIN_PAUSA = ("reanudacion_auto", "reanudacion")
 
 
@@ -74,14 +75,14 @@ def avisos(eventos: list[dict], pausa_desde: str | None = None) -> tuple[list[st
     return lineas, pausa_desde
 
 
-def _leer(desde: int, http: cola.Http) -> list[dict]:
-    """Todos los eventos posteriores a `desde`, página a página."""
+def _leer(desde: int, http: cola.Http) -> tuple[list[dict], int]:
+    """Todos los eventos posteriores a `desde`, página a página, y el `ultimo` de la cola."""
     todos: list[dict] = []
     while True:
-        pagina = cola.eventos(desde, http)
+        pagina, ultimo = cola.eventos(desde, http)
         todos += pagina
         if len(pagina) < _PAGINA or pagina[-1]["n"] <= desde:
-            return todos
+            return todos, ultimo
         desde = pagina[-1]["n"]
 
 
@@ -89,23 +90,23 @@ def ejecutar(http: cola.Http = cola._http) -> list[str]:
     """Líneas a avisar. Un error de red o de la cola no avisa ni toca el estado."""
     estado = leer_json(ESTADO, None)
     primera = not isinstance(estado, dict) or type(estado.get("ultimo_n")) is not int
-    ultimo = 0 if primera else estado["ultimo_n"]
-    pausa_desde = None if primera else estado.get("pausa_desde")
     try:
-        eventos = _leer(0 if primera else ultimo, http)
-    except OSError:  # incluye ColaError y ColaNoDisponible
+        if primera:
+            # Por qué: un `desde` inalcanzable devuelve el último número sin recorrer la historia.
+            _, ultimo = cola.eventos(_FUTURO, http)
+            escribir_json(ESTADO, {"ultimo_n": ultimo, "pausa_desde": None})
+            return []
+        guardado = estado["ultimo_n"]
+        eventos, ultimo = _leer(guardado, http)
+    except OSError:
+        return []
+    if ultimo < guardado:
+        escribir_json(ESTADO, {"ultimo_n": ultimo, "pausa_desde": None})
         return []
     if not eventos:
-        if primera:
-            escribir_json(ESTADO, {"ultimo_n": 0, "pausa_desde": None})
         return []
-    nuevo = eventos[-1]["n"]
-    lineas, pausa_desde = avisos(eventos, pausa_desde)
-    if primera:
-        lineas = []  # Por qué: la primera ejecución solo se pone al día; no se avisa de lo antiguo.
-    elif nuevo < ultimo:  # el servidor reinició la numeración: se adopta sin avisar
-        lineas, pausa_desde = [], None
-    escribir_json(ESTADO, {"ultimo_n": nuevo, "pausa_desde": pausa_desde})
+    lineas, pausa_desde = avisos(eventos, estado.get("pausa_desde"))
+    escribir_json(ESTADO, {"ultimo_n": eventos[-1]["n"], "pausa_desde": pausa_desde})
     return lineas
 
 

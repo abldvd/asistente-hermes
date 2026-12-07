@@ -133,15 +133,22 @@ def _leer_estado(http: Http) -> dict:
     return datos
 
 
-def eventos(desde: int, http: Http = _http) -> list[dict]:
-    """Eventos de la cola con número mayor que `desde`, en orden; el servidor devuelve como mucho 500."""
+def eventos(desde: int, http: Http = _http) -> tuple[list[dict], int]:
+    """Eventos con número mayor que `desde` (como mucho 500) y `ultimo`, desde donde seguir leyendo.
+
+    Con un `desde` por encima del último evento, `ultimo` es el último que existe.
+    """
     r = _llamar("GET", f"{_EVENTOS}?desde={int(desde)}", None, _TIMEOUT_ESTADO_S, http)
     if r.estado != 200:
         raise ColaError(f"eventos de la cola: HTTP {r.estado}")
-    lista = json.loads(r.cuerpo)["eventos"]
-    if not isinstance(lista, list) or not all(isinstance(e, dict) and type(e.get("n")) is int for e in lista):
+    datos = json.loads(r.cuerpo)
+    if not isinstance(datos, dict):
         raise ValueError("eventos de la cola no válidos")
-    return lista
+    lista, ultimo = datos.get("eventos"), datos.get("ultimo")
+    if (not isinstance(lista, list) or type(ultimo) is not int
+            or not all(isinstance(e, dict) and type(e.get("n")) is int for e in lista)):
+        raise ValueError("eventos de la cola no válidos")
+    return lista, ultimo
 
 
 def disponibilidad(http: Http = _http) -> Disponibilidad:

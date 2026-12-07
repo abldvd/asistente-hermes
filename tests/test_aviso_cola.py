@@ -27,7 +27,8 @@ def servidor(todos, limite=500):
         llamadas.append(url)
         desde = int(url.rsplit("desde=", 1)[1])
         datos = [e for e in todos if e["n"] > desde][:limite]
-        return Respuesta(200, {}, json.dumps({"eventos": datos, "ultimo": desde}).encode())
+        ultimo = datos[-1]["n"] if datos else min(desde, max((e["n"] for e in todos), default=0))
+        return Respuesta(200, {}, json.dumps({"eventos": datos, "ultimo": ultimo}).encode())
 
     http.llamadas = llamadas
     return http
@@ -109,8 +110,8 @@ def test_primera_ejecucion_no_avisa_de_lo_antiguo():
     http = servidor(todos)
     assert aviso_cola.ejecutar(http) == []
     assert leer_json("aviso_cola", None)["ultimo_n"] == 1201
-    assert [u.rsplit("=", 1)[1] for u in http.llamadas] == ["0", "500", "1000"]
-    assert aviso_cola.ejecutar(servidor(todos + [ev(1202, "reanudacion_auto", "11:00")]))[0].startswith("▶️")
+    assert len(http.llamadas) == 1
+    assert aviso_cola.ejecutar(servidor(todos + [ev(1202, "reanudacion_auto", "11:00")])) == []
 
 
 def test_cola_apagada_silencio():
@@ -131,11 +132,10 @@ def test_error_http_silencio_sin_tocar_estado():
 
 def test_numeracion_reiniciada_se_adopta_sin_avisar():
     aviso_cola.ejecutar(servidor([ev(n, "error") for n in range(1, 51)]))
-    # servidor que ignora 'desde' tras reiniciar: devuelve eventos de numeración baja
-    http = lambda *a: Respuesta(200, {}, json.dumps(  # noqa: E731
-        {"eventos": [ev(1, "pausa_auto", codigo="juego"), ev(2, "pausa_auto", codigo="juego")], "ultimo": 2}).encode())
-    assert aviso_cola.ejecutar(http) == []
+    reiniciado = [ev(1, "pausa_auto", codigo="juego"), ev(2, "pausa_auto", codigo="juego")]
+    assert aviso_cola.ejecutar(servidor(reiniciado)) == []
     assert leer_json("aviso_cola", None) == {"ultimo_n": 2, "pausa_desde": None}
+    assert len(aviso_cola.ejecutar(servidor(reiniciado + [ev(3, "pausa_auto", codigo="juego")]))) == 1
 
 
 def test_main_imprime_solo_si_hay_aviso(monkeypatch, capsys):
