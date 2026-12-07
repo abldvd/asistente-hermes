@@ -74,13 +74,13 @@ def test_json_invalido_no_cierra_y_avisa_una_vez(entorno):
 
 
 def test_esperar_es_silencioso(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("ESPERAR", "juego abierto"))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("ESPERAR", "GPU ocupada"))
     assert correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no")) == ""
 
 
 def test_saltar_avisa(monkeypatch):
-    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("SALTAR", "juego abierto"))
-    assert "juego abierto" in correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no"))
+    monkeypatch.setattr(correo_auto, "_compuerta", lambda: ("SALTAR", "GPU ocupada"))
+    assert "GPU ocupada" in correo_auto.ejecutar(AHORA, lambda m: pytest.fail("no"))
 
 
 def test_sin_correos_cierra_en_silencio(monkeypatch, entorno):

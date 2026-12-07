@@ -76,7 +76,7 @@ class Falso:
         self.consultas.append((tarea, usa_gpu))
         if not usa_gpu:
             return "EJECUTAR", ""
-        return (self.gpu, "juego abierto") if self.gpu != "EJECUTAR" else ("EJECUTAR", "")
+        return (self.gpu, "GPU ocupada") if self.gpu != "EJECUTAR" else ("EJECUTAR", "")
 
     def _inbox(self, ruta, texto):
         if ruta in self.inbox:
@@ -115,7 +115,7 @@ def test_openrouter_falla_y_gpu_libre_usa_local(tmp_path):
 
 def test_openrouter_falla_y_se_salta(tmp_path):
     f = Falso(tmp_path, gpu="SALTAR", openrouter_ok=False)
-    assert proceso.ejecutar(AHORA, f.deps()) == "⏭️ Noticias de hoy sin resumen: juego abierto"
+    assert proceso.ejecutar(AHORA, f.deps()) == "⏭️ Noticias de hoy sin resumen: GPU ocupada"
 
 
 def test_a_no_recibe_wiki(tmp_path):
@@ -164,7 +164,7 @@ def test_resumen_y_propuestas_en_un_mensaje_si_gpu_libre(tmp_path):
     assert {"noticias", "noticias-wiki"} <= set(f.hechos)
 
 
-def test_wiki_espera_con_juego_y_llega_despues(tmp_path):
+def test_wiki_espera_con_gpu_ocupada_y_llega_despues(tmp_path):
     f = Falso(tmp_path, gpu="ESPERAR")
     r1 = proceso.ejecutar(AHORA, f.deps())
     assert "📰" in r1 and "💡" not in r1
@@ -176,7 +176,7 @@ def test_wiki_espera_con_juego_y_llega_despues(tmp_path):
 def test_wiki_saltada_avisa_una_vez(tmp_path):
     f = Falso(tmp_path, gpu="SALTAR")
     r = proceso.ejecutar(AHORA, f.deps())
-    assert "⏭️ Propuestas de noticias de hoy saltadas: juego abierto" in r
+    assert "⏭️ Propuestas de noticias de hoy saltadas: GPU ocupada" in r
     f.gpu = "EJECUTAR"
     assert proceso.ejecutar(AHORA.replace(hour=11), f.deps()) == ""
 

@@ -2,7 +2,7 @@
 
 Dos pasos, cada uno con su compuerta y el estado del día en estado/noticias_dia.json:
 1. `noticias`: recoge, quita repetidas, prefiltra y resume. Primero con modelos gratis de OpenRouter
-   (no usa la GPU, así que no espera al juego); si fallan, con el modelo local cuando la GPU está libre.
+   (no usa la GPU, así que no espera a la GPU); si fallan, con el modelo local cuando la GPU está libre.
    **A OpenRouter solo van noticias y titulares: nada de la wiki.**
 2. `noticias-wiki` (siempre local): relaciona con el índice de la wiki, propone y deja en
    second-brain/inbox solo las muy importantes y las que tienen propuesta.
