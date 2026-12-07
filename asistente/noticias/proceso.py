@@ -138,7 +138,7 @@ def resumir(items: list[Noticia], previos: list[str], cfg: dict, openrouter: Ope
                 pass
     if local is not None:
         try:
-            datos = local(cfg["ollama_url"], cfg["modelo_local"],
+            datos = local(cfg["modelo_local"],
                           [{"role": "system", "content": _SISTEMA_A}, {"role": "user", "content": usuario}], ESQUEMA_A,
                           timeout_s=TIMEOUT_A)
             return _validar_a(datos, ids)
@@ -149,7 +149,7 @@ def resumir(items: list[Noticia], previos: list[str], cfg: dict, openrouter: Ope
 
 def relacionar(items: list[Noticia], paginas: list[wiki.Pagina], cfg: dict, local: Local) -> dict[str, dict]:
     lista = "\n".join(f"- {p.ruta} — {p.titulo}: {p.descripcion}" for p in paginas)
-    datos = local(cfg["ollama_url"], cfg["modelo_local"], [
+    datos = local(cfg["modelo_local"], [
         {"role": "system", "content": _SISTEMA_B},
         {"role": "user", "content": f"Páginas de la wiki:\n{lista}\n\n{_lote(items)}"}], ESQUEMA_B,
         timeout_s=TIMEOUT_B)
@@ -165,7 +165,7 @@ def relacionar(items: list[Noticia], paginas: list[wiki.Pagina], cfg: dict, loca
 
 
 def proponer(item: Noticia, ruta: str, texto_pagina: str, cfg: dict, local: Local) -> str | None:
-    datos = local(cfg["ollama_url"], cfg["modelo_local"], [
+    datos = local(cfg["modelo_local"], [
         {"role": "system", "content": _SISTEMA_C},
         {"role": "user", "content": f"Página {ruta}:\n{texto_pagina}\n\n{_lote([item])}"}], ESQUEMA_C,
         timeout_s=TIMEOUT_C)

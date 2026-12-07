@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import json
 import sys
-import urllib.request
 from datetime import datetime
 from typing import Callable
 
+from asistente import cola
 from asistente.compuerta import consultar, terminar
 from asistente.correo_diario import TAREA, cerrar_lote, formatear_lote, recolectar_todo
 from asistente.estado import escribir_json, leer_json
@@ -23,7 +23,6 @@ from asistente.google.cuentas import cargar_correo_cfg, servicio
 from asistente.google.gmail import ZONA, Denegado, etiquetar
 from asistente.sugerencias import agregar
 
-OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODELO = "gemma4-64k"
 _MAX_RESUMEN = 3500
 
@@ -61,12 +60,9 @@ def _instrucciones(cfg: dict, ahora: datetime) -> str:
         "YYYY-MM-DDTHH:MM (hora de Canarias), la cuenta y el id del correo de origen (origen_id).")
 
 
-def llamar_ollama(mensajes: list[dict]) -> str:
-    cuerpo = json.dumps({"model": MODELO, "messages": mensajes, "stream": False, "format": ESQUEMA,
-                         "options": {"temperature": 0.2}}).encode()
-    req = urllib.request.Request(OLLAMA, data=cuerpo, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=1200) as r:
-        return json.load(r)["message"]["content"]
+def llamar_cola(mensajes: list[dict]) -> str:
+    return cola.peticion("/api/chat", {"model": MODELO, "messages": mensajes, "stream": False, "format": ESQUEMA,
+                                       "options": {"temperature": 0.2}}, timeout_s=1200)["message"]["content"]
 
 
 def _aplicar_etiquetas(propuestas: list, lotes: list[dict], cfg: dict) -> None:
@@ -103,7 +99,7 @@ def _aviso_fallo(motivo: str, ahora: datetime) -> str:
     return f"No pude resumir el correo ({motivo}). Lo reintento en la próxima media hora."
 
 
-def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_ollama) -> str:
+def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_cola) -> str:
     decision, motivos = _compuerta()
     if decision == "SALTAR":
         return f"Hoy no se ha podido procesar el correo ({motivos})."

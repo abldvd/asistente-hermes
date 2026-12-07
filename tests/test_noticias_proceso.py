@@ -21,7 +21,7 @@ INDICE = """# Índice
 """
 CFG = {"desde": "08:30", "ventana_max_h": 48, "max_items": 60, "historial_dias": 30, "titulares_previos_dias": 3,
        "max_propuestas": 3, "max_importantes_wiki": 5, "relacion": "indice",
-       "modelos_resumen": ["m1:free"], "modelo_local": "gemma4-64k", "ollama_url": "http://h/api/chat",
+       "modelos_resumen": ["m1:free"], "modelo_local": "gemma4-64k",
        "temas": ["LLM"], "fuentes": {"github_releases": []}}
 
 
@@ -64,7 +64,7 @@ class Falso:
         self.prompts_or.append((prompt, sistema))
         return (0, resumen_json()) if self.openrouter_ok else (21, "caído")
 
-    def _local(self, url, modelo, mensajes, esquema, timeout_s=900):
+    def _local(self, modelo, mensajes, esquema, timeout_s=900):
         self.locales.append((mensajes, esquema))
         if esquema is proceso.ESQUEMA_A:
             return json.loads(self.resumen_local)
@@ -297,10 +297,10 @@ def test_fallo_en_wiki_no_pierde_el_resumen(tmp_path):
     f = Falso(tmp_path)
     original = f._local
 
-    def local(url, modelo, mensajes, esquema, timeout_s=900):
+    def local(modelo, mensajes, esquema, timeout_s=900):
         if esquema is proceso.ESQUEMA_B:
             raise OSError("ollama caído")
-        return original(url, modelo, mensajes, esquema, timeout_s)
+        return original(modelo, mensajes, esquema, timeout_s)
 
     f._local = local
     r = proceso.ejecutar(AHORA, f.deps())
@@ -343,8 +343,8 @@ def test_peor_caso_cabe_en_el_timeout_de_hermes(tmp_path):
     f = Falso(tmp_path, openrouter_ok=False)
     tiempos = []
     original = f._local
-    f._local = lambda url, modelo, mensajes, esquema, timeout_s=900: tiempos.append(timeout_s) or original(
-        url, modelo, mensajes, esquema, timeout_s)
+    f._local = lambda modelo, mensajes, esquema, timeout_s=900: tiempos.append(timeout_s) or original(
+        modelo, mensajes, esquema, timeout_s)
     proceso.ejecutar(AHORA, f.deps())
     peor = tiempos[0] + tiempos[1] + 3 * tiempos[-1]  # A + B + 3 propuestas
     assert peor + 180 < 3600

@@ -22,7 +22,7 @@ def test_cfg_tiene_claves():
     c = modelo.cargar_cfg()
     for k in ("desde", "ventana_max_h", "max_items", "historial_dias", "titulares_previos_dias",
               "max_propuestas", "max_importantes_wiki", "relacion", "modelos_resumen", "modelo_local",
-              "ollama_url", "temas", "fuentes"):
+              "temas", "fuentes"):
         assert k in c, k
     # decisión del usuario (27-nov): gemma de pago primero (céntimos al mes), gratis de reserva
     assert c["modelos_resumen"][0] == "google/gemma-4-31b-it"
