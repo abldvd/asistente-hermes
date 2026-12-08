@@ -48,6 +48,11 @@ COPY --chown=hermes:hermes scripts /opt/asistente/scripts
 COPY --chown=hermes:hermes skills /opt/asistente/skills
 COPY --chown=hermes:hermes pytest.ini /opt/asistente/pytest.ini
 
+# Por qué: Hermes quita PYTHONPATH al lanzar los crons; con el .pth el Python del sistema encuentra el paquete igualmente.
+USER root
+RUN echo /opt/asistente > "$(python3 -c 'import site; print(site.getsitepackages()[0])')/asistente.pth"
+USER hermes
+
 WORKDIR /opt/asistente
 ENTRYPOINT ["/opt/asistente/scripts/entrypoint.sh"]
 CMD ["hermes", "gateway", "run"]
