@@ -43,9 +43,11 @@ HOOK_TIMEOUT_S = 90
 OPENROUTER_TIMEOUT_S = 20
 _AJUSTES = RAIZ / "config" / "hermes" / "ajustes.txt"
 _ENCENDIBLES = {Disponibilidad.APAGADO, Disponibilidad.ERROR}
-# Por qué: las palabras de la descripción de la skill correo-calendario; ese texto nunca sale de casa.
+# Por qué: las palabras de las descripciones de las skills correo-calendario y cluster; ese texto nunca sale de casa.
 _ES_PRIVADO = re.compile(r"\b(correos?|e-?mails?|mails?|gmail|mensajes?|inbox|bandeja|calendar(io)?|agenda|"
-                         r"eventos?|borradores|borrador|reuni[oó]n(es)?|citas?)\b", re.IGNORECASE)
+                         r"eventos?|borradores|borrador|reuni[oó]n(es)?|citas?|"
+                         r"cl[uú]ster|k3s|kubernetes|kubectl|pods?|deployments?|namespaces?|argo ?cd)\b",
+                         re.IGNORECASE)
 _ELECCIONES = {"enciende": ENCIENDE, "enciendelo": ENCIENDE, "encender": ENCIENDE,
                "espera": ESPERA, "espero": ESPERA, "esperar": ESPERA, "openrouter": OPENROUTER,
                "cancela": CANCELA, "cancelar": CANCELA}

@@ -1,6 +1,9 @@
 {
  "retraso_bloque_min": 30,
  "aviso_h": 24,
+ "cluster": {
+  "namespaces_acciones": ["descargas", "dns", "documentos", "inicio", "libros", "media", "netalertx", "red"]
+ },
  "en_curso_max_h": 3,
  "empleo": {
   "desde": "08:00",
