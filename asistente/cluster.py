@@ -95,10 +95,10 @@ def _limpio(texto: str) -> str:
     return t.replace("<", "‹").replace(">", "›")
 
 
-def _marcado(titulo: str, texto: str) -> str:
+def _marcado(titulo: str, texto: str, tope: int = MAX_LINEAS_SALIDA) -> str:
     """Cada bloque de logs o describe va entre <<<CLUSTER-marca ...>>> y <<<FIN-CLUSTER-marca>>>."""
     marca = secrets.token_hex(6)
-    lineas = _limpio(texto).splitlines()[-MAX_LINEAS_SALIDA:]
+    lineas = _limpio(texto).splitlines()[-tope:]
     return "\n".join([f"<<<CLUSTER-{marca} {titulo}>>>", *lineas, f"<<<FIN-CLUSTER-{marca}>>>"])
 
 
@@ -197,16 +197,18 @@ def resumen(ejecutar: Ejecutar, http: Http, ahora: datetime) -> str:
     por_seccion = max(1, cupo // len(secciones))
     for titulo, cuerpo in secciones:
         salida.append(f"{titulo}:")
-        salida += [_limpio(x)[:200] for x in cuerpo[:por_seccion]]
-        if len(cuerpo) > por_seccion:
-            salida.append(f"(y {len(cuerpo) - por_seccion} más)")
-    return "\n".join(salida[:MAX_LINEAS_RESUMEN])
+        # Por qué: el marcador "(y N más)" ocupa una de las líneas de la sección, así que nunca se recorta
+        visibles = cuerpo if len(cuerpo) <= por_seccion else cuerpo[:por_seccion - 1]
+        salida += [_limpio(x)[:200] for x in visibles]
+        if len(visibles) < len(cuerpo):
+            salida.append(f"(y {len(cuerpo) - len(visibles)} más)")
+    return "\n".join(salida)
 
 
 def logs(ejecutar: Ejecutar, ns: str, pod: str, minutos: int, lineas: int) -> str:
     n = max(1, min(lineas, MAX_LINEAS_LOGS))
     texto = _kubectl(ejecutar, "-n", ns, "logs", pod, f"--since={max(1, minutos)}m", f"--tail={n}", "--all-containers=true")
-    return _marcado(f"logs {ns}/{pod}", texto)
+    return _marcado(f"logs {ns}/{pod}", texto, MAX_LINEAS_LOGS)
 
 
 def accion(ejecutar: Ejecutar, http: Http, a: argparse.Namespace) -> str:
@@ -258,9 +260,9 @@ def _ejecutar_comando(a: argparse.Namespace, argv: list[str], ejecutar: Ejecutar
     if a.cmd == "resumen":
         return resumen(ejecutar, http, ahora)
     if a.cmd == "apps":
-        return "\n".join(f"{x['nombre']}: {x['sync']}/{x['salud']}" for x in _apps(http)) or "sin apps"
+        return _limpio("\n".join(f"{x['nombre']}: {x['sync']}/{x['salud']}" for x in _apps(http))) or "sin apps"
     if a.cmd == "pods":
-        return _kubectl(ejecutar, "-n", a.ns, "get", "pods", "-o", "wide").strip()
+        return _marcado(f"pods {a.ns}", _kubectl(ejecutar, "-n", a.ns, "get", "pods", "-o", "wide"))
     if a.cmd == "eventos":
         salida = _kubectl(ejecutar, "-n", a.ns, "get", "events", "--sort-by=.lastTimestamp")
         return _marcado(f"eventos {a.ns}", "\n".join(salida.splitlines()[-MAX_LINEAS_EVENTOS:]))

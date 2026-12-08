@@ -46,7 +46,8 @@ _ENCENDIBLES = {Disponibilidad.APAGADO, Disponibilidad.ERROR}
 # Por qué: las palabras de las descripciones de las skills correo-calendario y cluster; ese texto nunca sale de casa.
 _ES_PRIVADO = re.compile(r"\b(correos?|e-?mails?|mails?|gmail|mensajes?|inbox|bandeja|calendar(io)?|agenda|"
                          r"eventos?|borradores|borrador|reuni[oó]n(es)?|citas?|"
-                         r"cl[uú]ster|k3s|kubernetes|kubectl|pods?|deployments?|namespaces?|argo ?cd)\b",
+                         r"cl[uú]ster|k3s|kubernetes|kubectl|pods?|deployments?|statefulsets?|namespaces?|nodos?|logs?|"
+                         r"sincroniza(?:r)?|reinicia(?:r)?|argo ?cd)\b",
                          re.IGNORECASE)
 _ELECCIONES = {"enciende": ENCIENDE, "enciendelo": ENCIENDE, "encender": ENCIENDE,
                "espera": ESPERA, "espero": ESPERA, "esperar": ESPERA, "openrouter": OPENROUTER,

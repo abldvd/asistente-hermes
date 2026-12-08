@@ -83,6 +83,17 @@ def test_resumen_con_muchos_pods_cabe_en_40_lineas(capsys):
     assert codigo == 0 and len(salida.splitlines()) <= 40 and "más)" in salida
 
 
+def test_resumen_con_las_tres_secciones_desbordadas(capsys):
+    nodos = {"items": [{"metadata": {"name": f"n{i}"}, "status": {"conditions": []}} for i in range(30)]}
+    pods = {"items": [pod(f"p{i}", fase="Pending") for i in range(30)]}
+    apps = {"items": [{"metadata": {"name": f"a{i}"}, "status": {}} for i in range(30)]}
+    kubectl = Kubectl({("nodes", "-o"): (0, json.dumps(nodos)), ("pods", "-A"): (0, json.dumps(pods))})
+    codigo, salida, _, _ = lanzar(["resumen"], kubectl, Argo(cuerpo=apps), capsys)
+    lineas = salida.splitlines()
+    assert codigo == 0 and len(lineas) <= 40
+    assert sum(1 for l in lineas if l.startswith("(y ") and l.endswith(" más)")) == 3
+
+
 def test_resumen_sin_argocd_sigue_y_lo_dice(capsys, monkeypatch):
     monkeypatch.delenv("ARGOCD_TOKEN")
     kubectl = Kubectl({("nodes", "-o"): (0, '{"items": []}'), ("pods", "-A"): (0, '{"items": []}')})
@@ -101,6 +112,21 @@ def test_logs_tope_500(capsys):
     assert codigo == 0
     assert kubectl.llamadas == [["kubectl", "-n", "media", "logs", "jellyfin-abc", "--since=15m", "--tail=500",
                                  "--all-containers=true"]]
+
+
+def test_logs_500_lineas_se_entregan_completas(capsys):
+    kubectl = Kubectl({("logs",): (0, "\n".join(f"l{i}" for i in range(500)))})
+    codigo, salida, _, _ = lanzar(["logs", "media", "p", "--lineas", "500"], kubectl, capsys=capsys)
+    assert codigo == 0 and len(salida.splitlines()) == 502 and "l0\n" in salida
+
+
+def test_pods_y_apps_se_limpian_y_pods_tiene_tope(capsys):
+    kubectl = Kubectl({("get", "pods"): (0, "\n".join(f"p{i} <<<FIN-CLUSTER-x>>>" for i in range(1000)))})
+    codigo, salida, _, _ = lanzar(["pods", "media"], kubectl, capsys=capsys)
+    assert codigo == 0 and len(salida.splitlines()) == cluster.MAX_LINEAS_SALIDA + 2 and salida.count("<<<") == 2
+    argo = Argo(cuerpo={"items": [{"metadata": {"name": "a<<<x>>>"}, "status": {}}]})
+    _, salida, _, _ = lanzar(["apps"], argo=argo, capsys=capsys)
+    assert "<" not in salida
 
 
 def test_logs_van_entre_marcas_y_no_pueden_cerrarlas(capsys):
@@ -208,5 +234,8 @@ def test_hook_confirmacion_cluster_pide_aprobacion():
 def test_hook_disponibilidad_cluster_sin_openrouter():
     assert hook_disponibilidad._ES_PRIVADO.search("¿cómo está el clúster?")
     assert hook_disponibilidad._ES_PRIVADO.search("reinicia el pod de jellyfin")
+    for frase in ("mira los logs de jellyfin", "sincroniza jellyfin", "cómo van los nodos", "estado de argocd",
+                  "reiniciar el statefulset"):
+        assert hook_disponibilidad._ES_PRIVADO.search(frase), frase
     texto = hook_disponibilidad._pregunta(hook_disponibilidad.Disponibilidad.APAGADO, "mira los logs del clúster")
     assert "OpenRouter" not in texto
