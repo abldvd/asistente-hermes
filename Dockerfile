@@ -31,6 +31,7 @@ RUN set -eux; \
     rm -rf /tmp/install.sh /home/hermes/.hermes/cache/uv /home/hermes/.hermes/cache/pnpm /home/hermes/.cache /home/hermes/.hermes/backups /opt/hermes/agent/tests; \
     mkdir -p /opt/hermes/seed; \
     mv /home/hermes/.hermes/tools /home/hermes/.hermes/installs /opt/hermes/seed/; \
+    echo "${HERMES_COMMIT}" > /opt/hermes/seed/VERSION; \
     rm -rf /home/hermes/.hermes
 
 # Por qué: el código de Hermes va en /opt/hermes/agent; sus intérpretes y entornos se instalan bajo HERMES_HOME (rutas absolutas), se guardan en /opt/hermes/seed y el entrypoint los siembra en el volumen; el instalador deja el ejecutable en ~/.local/bin
