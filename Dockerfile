@@ -27,10 +27,13 @@ WORKDIR /home/hermes
 RUN set -eux; \
     curl -fsSL -o /tmp/install.sh "https://raw.githubusercontent.com/NousResearch/hermes-agent/${HERMES_COMMIT}/scripts/install.sh"; \
     echo "${HERMES_INSTALL_SHA256}  /tmp/install.sh" | sha256sum -c -; \
-    HERMES_HOME=/opt/hermes/home bash /tmp/install.sh --commit "${HERMES_COMMIT}" --non-interactive --skip-browser --skip-computer-use --dir /opt/hermes/agent; \
-    rm -f /tmp/install.sh
+    HERMES_HOME=/home/hermes/.hermes bash /tmp/install.sh --commit "${HERMES_COMMIT}" --non-interactive --skip-browser --skip-computer-use --dir /opt/hermes/agent; \
+    rm -rf /tmp/install.sh /home/hermes/.hermes/cache/uv /home/hermes/.hermes/cache/pnpm /home/hermes/.cache /home/hermes/.hermes/backups /opt/hermes/agent/tests; \
+    mkdir -p /opt/hermes/seed; \
+    mv /home/hermes/.hermes/tools /home/hermes/.hermes/installs /opt/hermes/seed/; \
+    rm -rf /home/hermes/.hermes
 
-# Por qué: código y Python de Hermes se instalan en /opt/hermes, fuera de HERMES_HOME, para que un volumen montado en HERMES_HOME no los oculte; el instalador deja el ejecutable en ~/.local/bin
+# Por qué: el código de Hermes va en /opt/hermes/agent; sus intérpretes y entornos se instalan bajo HERMES_HOME (rutas absolutas), se guardan en /opt/hermes/seed y el entrypoint los siembra en el volumen; el instalador deja el ejecutable en ~/.local/bin
 ENV PATH="/home/hermes/.local/bin:${PATH}" \
     HERMES_HOME=/home/hermes/.hermes \
     ASISTENTE_DIR=/opt/asistente \

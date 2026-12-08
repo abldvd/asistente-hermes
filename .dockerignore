@@ -10,3 +10,5 @@ docs/
 evaluacion/
 ollama/
 *.key
+.env
+*.pem
