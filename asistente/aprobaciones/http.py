@@ -71,7 +71,7 @@ def _csrf(clave: bytes, id_solicitud: str, usuario: str, sesion: str) -> str:
     return hmac.digest(clave, alcance, "sha256").hex()
 
 
-def _pagina(solicitud: Solicitud, csrf: str, ahora: int) -> str:
+def _pagina(solicitud: Solicitud, csrf: str, ahora: int, aviso: str) -> str:
     accion = solicitud.objetivo["accion"]
     identidad = solicitud.objetivo["identidad"]
     objetivo = accion["app"] if "app" in accion else (
@@ -81,6 +81,8 @@ def _pagina(solicitud: Solicitud, csrf: str, ahora: int) -> str:
         f"<p>Acción: <strong>{escape(accion['verbo'])}</strong></p>",
         f"<p>Objetivo: <strong>{escape(objetivo)}</strong></p>",
     ]
+    if aviso:
+        detalle.insert(0, f"<p><strong>{escape(aviso)}</strong></p>")
     if accion["verbo"] == "sincronizar":
         revisiones = ", ".join(identidad["revisiones"])
         destino = json.dumps(identidad["destino"], ensure_ascii=False)
@@ -103,7 +105,7 @@ def _pagina(solicitud: Solicitud, csrf: str, ahora: int) -> str:
 
 
 def crear_web(servicio: Servicio, *, origen: str, clave_csrf: bytes, grupo: str,
-               cookie: str = "authelia_hermes"):
+               cookie: str = "authelia_hermes", aviso: str = ""):
     if not clave_csrf or not grupo or not origen.startswith("https://"):
         raise ValueError("Falta configuración de aprobación HTTPS.")
 
@@ -144,6 +146,6 @@ def crear_web(servicio: Servicio, *, origen: str, clave_csrf: bytes, grupo: str,
                 return _respuesta(iniciar, 409, "La solicitud ya no se puede aprobar.")
             except OSError:
                 return _respuesta(iniciar, 503, "No se puede comprobar el objetivo.")
-        return _respuesta(iniciar, 200, _pagina(solicitud, csrf, servicio.reloj()), "text/html")
+        return _respuesta(iniciar, 200, _pagina(solicitud, csrf, servicio.reloj(), aviso), "text/html")
 
     return web
