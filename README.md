@@ -59,7 +59,7 @@ Los hooks heredan el entorno del gateway de Hermes, así que `COLA_*`, `RELE_*`,
 
 ## Crons
 
-Son crons `--no-agent` de Hermes: ejecutan el script y entregan su salida tal cual por Telegram (vacía = silencio). `aplicar.sh` copia los lanzadores a `HERMES_HOME/scripts`, pero **no los registra**: crearlos es parte del despliegue (el destino de Telegram es un dato privado y no está en el repositorio). Con `hermes cron create <horario> --name <nombre> --script <script> --no-agent --deliver <destino>`:
+Son crons `--no-agent` de Hermes: ejecutan el script y entregan su salida tal cual por Telegram (vacía = silencio). `aplicar.sh` copia los lanzadores a `HERMES_HOME/scripts`, pero **no los registra**: crearlos es parte del despliegue (el destino de Telegram es un dato privado y no está en el repositorio). Con `hermes cron create <horario> --name <nombre> --script <script> --no-agent --interpreter /usr/local/bin/python3 --deliver <destino>`. El `--interpreter` es necesario porque Hermes ejecuta los scripts con su propio Python, sin `PYTHONPATH` y sin las dependencias del asistente; el de la imagen las tiene y encuentra el paquete por un `.pth`:
 
 | Nombre | Script | Horario |
 | --- | --- | --- |
