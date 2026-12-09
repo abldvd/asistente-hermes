@@ -5,7 +5,7 @@ import pytest
 
 from asistente import pc
 from asistente.cola import Respuesta
-from asistente.estado import leer_json
+from asistente.estado import escribir_json, leer_json
 
 T0 = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
 ARR = "2026-12-07T10:05:00+00:00"
@@ -250,7 +250,6 @@ def cola_libre_desde(minutos):
 
 
 def test_ciclo_apaga_y_limpia_la_marca():
-    from asistente.estado import escribir_json
     escribir_json("pc", ELLA)
     assert pc.ciclo(T0, cola_libre_desde(31)) == ""
     est = leer_json("pc", None)
@@ -258,7 +257,6 @@ def test_ciclo_apaga_y_limpia_la_marca():
 
 
 def test_409_borra_la_marca():
-    from asistente.estado import escribir_json
     escribir_json("pc", ELLA)
     http = cola_libre_desde(31)
     http.apagar = json_resp(409, {"error": {"code": "sesion"}})
@@ -272,8 +270,15 @@ def test_ciclo_no_despierta_un_pc_apagado():
     assert http.posts_rele() == []
 
 
+def test_ciclo_no_reintenta_un_encendido_antiguo():
+    escribir_json("pc", {"despertado_en": T0.isoformat()})
+    http = red()
+    for minutos in (5, 65, 70):
+        pc.ciclo(T0 + timedelta(minutes=minutos), http)
+    assert http.posts_rele() == []
+
+
 def test_ciclo_avisa_una_vez_si_no_enciende():
-    from asistente.estado import escribir_json
     escribir_json("pc", estado_pc(despertado_en=T0.isoformat()))
     http = red(cola=None)
     assert pc.ciclo(T0 + timedelta(minutes=11), http) == "No he podido encender el PC"

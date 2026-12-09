@@ -2,7 +2,8 @@
 
 Cada cron de Hermes se ejecuta cada 30 min dentro de una ventana y consulta esta compuerta, que decide
 según la disponibilidad de la cola de IA si la tarea corre ahora, espera o avisa (tras aviso_h horas de
-espera, una sola vez; nunca se salta) o ya se hizo hoy. Si el PC está apagado, la compuerta lo enciende.
+espera, una sola vez; nunca se salta) o ya se hizo hoy. Solo las tareas autorizadas pueden encender
+el PC en su primera franja diaria.
 
 Códigos de salida: 0 EJECUTAR, 10 ESPERAR, 12 HECHO/EN_CURSO (silencio), 13 AVISAR.
 
@@ -17,14 +18,19 @@ import logging
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from asistente import cola, pc
 from asistente.cola import Disponibilidad
-from asistente.estado import cargar_config, escribir_json, leer_json
+from asistente.estado import cargar_config, cerrojo, escribir_json, leer_json
 
 CODIGOS = {"EJECUTAR": 0, "ESPERAR": 10, "HECHO": 12, "EN_CURSO": 12, "AVISAR": 13}
 EN_CURSO_MAX_H = 3
 AVISO_H = 24
+_ZONA = ZoneInfo("Atlantic/Canary")
+_HORAS_ENCENDIDO = {"cerebro": (4, 15), "correo": (7, 0), "noticias": (8, 0)}
+_VENTANA_ENCENDIDO = timedelta(minutes=10)
+_ESTADO_ENCENDIDO = "encendidos_programados"
 MOTIVOS = {
     Disponibilidad.LIBRE: "sin impedimentos",
     Disponibilidad.OCUPADA: "la cola de IA está ocupada",
@@ -121,15 +127,35 @@ def terminar(tarea: str) -> None:
         escribir_json(clave, est)
 
 
-def _disponibilidad(puede_despertar: bool) -> tuple[Disponibilidad, str, bool]:
+def _reservar_encendido(tarea: str, ahora: datetime) -> bool:
+    horario = _HORAS_ENCENDIDO.get(tarea)
+    if horario is None:
+        return False
+    inicio = ahora.replace(hour=horario[0], minute=horario[1], second=0, microsecond=0)
+    if not inicio <= ahora < inicio + _VENTANA_ENCENDIDO:
+        return False
+    hoy = ahora.date().isoformat()
+    with cerrojo(_ESTADO_ENCENDIDO):
+        est = leer_json(_ESTADO_ENCENDIDO, {})
+        if est.get(tarea, "") >= hoy:
+            return False
+        est[tarea] = hoy
+        escribir_json(_ESTADO_ENCENDIDO, est)
+    logging.warning("Solicitud programada de encendido del PC: %s (%s Canarias)", tarea, ahora.isoformat())
+    return True
+
+
+def _disponibilidad(tarea: str, ahora: datetime, puede_despertar: bool) -> tuple[Disponibilidad, str, bool]:
     """Estado de la cola, su motivo y si hay que avisar de que el PC no enciende.
 
-    Solo enciende el PC (si está apagado) con puede_despertar=True."""
+    La reserva se consume antes de llamar al PC, también si el relé falla."""
     try:
         disp = cola.disponibilidad()
-        if disp is not Disponibilidad.APAGADO or not puede_despertar:
+        if (disp is not Disponibilidad.APAGADO or not puede_despertar
+                or not _reservar_encendido(tarea, ahora)):
             return disp, MOTIVOS[disp], False
-        resultado, est = pc.asegurar_encendido(datetime.now(timezone.utc), leer_json("pc", {}), puede_despertar=True)
+        resultado, est = pc.asegurar_encendido(ahora.replace(tzinfo=_ZONA).astimezone(timezone.utc),
+                                               leer_json("pc", {}), puede_despertar=True)
         escribir_json("pc", est)
         if resultado == "LISTO":
             disp = cola.disponibilidad()
@@ -142,21 +168,26 @@ def _disponibilidad(puede_despertar: bool) -> tuple[Disponibilidad, str, bool]:
             resultado == "NO_RESPONDE")
 
 
-def consultar(tarea: str, usa_gpu: bool = True, puede_despertar: bool = False) -> tuple[str, str]:
+def consultar(tarea: str, usa_gpu: bool = True, puede_despertar: bool = False, *,
+              ahora: datetime | None = None) -> tuple[str, str]:
     """Decide y guarda el estado. Devuelve (decisión, motivo legible; con AVISAR, el texto del aviso).
 
     usa_gpu=False: la tarea no carga modelos locales, así que la cola no la retrasa.
-    puede_despertar: solo con True se enciende el PC apagado; con False espera sin tocar el relé."""
+    puede_despertar: solicita el único encendido diario en la franja autorizada."""
     cfg = cargar_config()
     clave = f"compuerta_{tarea}"
-    ahora = datetime.now()
+    ahora = ahora or datetime.now(_ZONA)
+    if ahora.tzinfo is not None:
+        ahora = ahora.astimezone(_ZONA).replace(tzinfo=None)
     previo = leer_json(clave, {})
     est = _estado_de_hoy(previo if isinstance(previo, dict) else {}, ahora.date())
+    vivo = _marca_viva(est, ahora, cfg.get("en_curso_max_h", EN_CURSO_MAX_H))
+    if est["hecho"] or vivo:
+        return ("HECHO" if est["hecho"] else "EN_CURSO"), MOTIVOS[Disponibilidad.LIBRE]
     if usa_gpu:
-        disp, motivo, no_enciende = _disponibilidad(puede_despertar)
+        disp, motivo, no_enciende = _disponibilidad(tarea, ahora, puede_despertar)
     else:
         disp, motivo, no_enciende = Disponibilidad.LIBRE, MOTIVOS[Disponibilidad.LIBRE], False
-    vivo = _marca_viva(est, ahora, cfg.get("en_curso_max_h", EN_CURSO_MAX_H))
     aviso_h = cfg.get("aviso_h", AVISO_H)
     decision, est = decidir(tarea, ahora, disp, est, aviso_h, vivo)
     if decision == "EJECUTAR":

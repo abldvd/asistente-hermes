@@ -207,7 +207,7 @@ def test_apagado_enciende_el_pc_y_espera(monkeypatch):
     _sin_impedimentos(monkeypatch)
     monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: D_.APAGADO)
     llamadas = _pc_falso(monkeypatch)
-    decision, motivo = compuerta.consultar("t", puede_despertar=True)
+    decision, motivo = compuerta.consultar("correo", puede_despertar=True, ahora=h(7))
     assert decision == "ESPERAR" and "PC" in motivo and llamadas == [True]
     assert leer_json("pc", {})["despertado_en"]
 
@@ -225,14 +225,14 @@ def test_apagado_que_ya_responde_ejecuta(monkeypatch):
     respuestas = iter([D_.APAGADO, D_.LIBRE])
     monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: next(respuestas))
     monkeypatch.setattr(compuerta.pc, "asegurar_encendido", lambda ahora, estado, puede_despertar=True: ("LISTO", estado))
-    assert compuerta.consultar("t", puede_despertar=True)[0] == "EJECUTAR"
+    assert compuerta.consultar("correo", puede_despertar=True, ahora=h(7))[0] == "EJECUTAR"
 
 
 def test_no_responde_avisa_con_el_texto_del_pc(monkeypatch):
     _sin_impedimentos(monkeypatch)
     monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: D_.APAGADO)
     _pc_falso(monkeypatch, "NO_RESPONDE")
-    assert compuerta.consultar("t", puede_despertar=True) == ("AVISAR", compuerta.pc.AVISO_NO_ENCIENDE)
+    assert compuerta.consultar("correo", puede_despertar=True, ahora=h(7)) == ("AVISAR", compuerta.pc.AVISO_NO_ENCIENDE)
 
 
 def test_configuracion_incompleta_espera_y_deja_log(monkeypatch, caplog):
@@ -243,8 +243,26 @@ def test_configuracion_incompleta_espera_y_deja_log(monkeypatch, caplog):
         raise ValueError("falta AGENTE_URL")
 
     monkeypatch.setattr(compuerta.pc, "asegurar_encendido", sin_entorno)
-    assert compuerta.consultar("t", puede_despertar=True)[0] == "ESPERAR"
+    assert compuerta.consultar("correo", puede_despertar=True, ahora=h(7))[0] == "ESPERAR"
     assert "falta AGENTE_URL" in caplog.text
+
+
+def test_el_despertar_no_se_repite_ni_se_extiende_a_otros_cron(monkeypatch):
+    _sin_impedimentos(monkeypatch)
+    monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: D_.APAGADO)
+    llamadas = _pc_falso(monkeypatch)
+    for tarea, ahora in (
+        ("empleo", h(8)), ("noticias-wiki", h(8)), ("pc", h(8)),
+        ("correo", h(7, 30)), ("noticias", h(19)),
+    ):
+        assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
+    assert llamadas == []
+    for tarea, ahora in (("correo", h(7)), ("noticias", h(8)), ("cerebro", h(4, 15))):
+        assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
+        assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
+    assert llamadas == [True, True, True]
+    compuerta.consultar("correo", puede_despertar=True, ahora=h(7, dia=17))
+    assert llamadas == [True, True, True, True]
 
 
 def test_consultar_avisa_con_texto_a_las_24h(monkeypatch):
