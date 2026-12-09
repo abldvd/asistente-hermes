@@ -213,10 +213,9 @@ def test_hook_confirmacion_cluster_remite_a_la_web():
 
 
 def test_hook_disponibilidad_cluster_sin_openrouter():
-    assert hook_disponibilidad._ES_PRIVADO.search("¿cómo está el clúster?")
-    assert hook_disponibilidad._ES_PRIVADO.search("reinicia el pod de jellyfin")
-    for frase in ("mira los logs de jellyfin", "sincroniza jellyfin", "cómo van los nodos", "estado de argocd",
-                  "reiniciar el statefulset"):
-        assert hook_disponibilidad._ES_PRIVADO.search(frase), frase
-    texto = hook_disponibilidad._pregunta(hook_disponibilidad.Disponibilidad.APAGADO, "mira los logs del clúster")
+    for frase in ("mira los logs de jellyfin", "¿por qué falla paperless?", "estado de argocd"):
+        texto = hook_disponibilidad._pregunta(hook_disponibilidad.Disponibilidad.APAGADO)
+        assert hook_disponibilidad.decidir_chat(
+            frase, hook_disponibilidad.Disponibilidad.APAGADO, None
+        ).texto == texto
     assert "OpenRouter" not in texto

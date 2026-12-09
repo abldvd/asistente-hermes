@@ -257,7 +257,7 @@ def test_el_despertar_no_se_repite_ni_se_extiende_a_otros_cron(monkeypatch):
     ):
         assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
     assert llamadas == []
-    for tarea, ahora in (("correo", h(7)), ("noticias", h(8)), ("cerebro", h(4, 15))):
+    for tarea, ahora in (("correo", h(7)), ("noticias", h(8, 30)), ("cerebro", h(4, 15))):
         assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
         assert compuerta.consultar(tarea, puede_despertar=True, ahora=ahora)[0] == "ESPERAR"
     assert llamadas == [True, True, True]

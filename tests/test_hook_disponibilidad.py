@@ -11,7 +11,7 @@ from asistente.estado import escribir_json, leer_json
 MODELO_LOCAL_REAL = hook.modelo_local
 AHORA = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
 PREGUNTA_APAGADO = ("La cola del PC no está disponible (el PC está apagado). "
-                    "¿Enciendo el PC, espero o respondo con OpenRouter?")
+                    "¿Enciendo el PC o espero?")
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +22,6 @@ def entorno(monkeypatch):
     monkeypatch.setenv("RELE_TOKEN", "tok-rele")
     monkeypatch.delenv("COLA_CA", raising=False)
     monkeypatch.setattr(hook, "modelo_local", lambda *a: "gemma4-64k")
-    monkeypatch.setattr(hook.openrouter, "modelos_configurados", lambda: ["m1", "m2"])
 
 
 def red(estado_cola=None, chat=None, al_chatear=None):
@@ -51,18 +50,6 @@ LIBRE = {"estado": "activa", "tarea": None, "en_espera": [], "libre_desde": None
 JUEGO = {"estado": "pausa_auto", "pausa_auto": {"tipo": "juego"}}
 
 
-class Preguntas:
-    """preguntar falso de OpenRouter."""
-
-    def __init__(self, codigo=0, texto="respuesta de openrouter"):
-        self.prompts, self.codigo, self.texto = [], codigo, texto
-
-    def __call__(self, prompt, *a, **k):
-        self.prompts.append(prompt)
-        self.kwargs = k
-        return self.codigo, self.texto
-
-
 def entrada(mensaje, sesion="s1", **extra):
     return {"hook_event_name": "pre_llm_call", "tool_name": None, "tool_input": None, "session_id": sesion,
             "cwd": "/home/hermes", "profile": "default",
@@ -71,8 +58,8 @@ def entrada(mensaje, sesion="s1", **extra):
                       "sender_id": "123456789", "kanban_task_id": None, **extra}}
 
 
-def turno(mensaje, http, preguntar=None, sesion="s1", ahora=AHORA, **extra):
-    return hook.turno(entrada(mensaje, sesion, **extra), http, ahora, preguntar or Preguntas())
+def turno(mensaje, http, sesion="s1", ahora=AHORA, **extra):
+    return hook.turno(entrada(mensaje, sesion, **extra), http, ahora)
 
 
 def pendientes():
@@ -89,7 +76,7 @@ def test_libre_pasa():
     assert pendientes() is None
 
 
-def test_apagado_pregunta_tres_opciones():
+def test_apagado_ofrece_encender_o_esperar():
     assert turno("¿qué hora es en Tokio?", red(None)) == PREGUNTA_APAGADO
     assert pendientes() == {"s1": {"mensaje": "¿qué hora es en Tokio?", "eleccion": None, "creado": AHORA.isoformat()}}
 
@@ -98,41 +85,16 @@ def test_apagado_pregunta_tres_opciones():
                                             ({**LIBRE, "tarea": {"id": 1}}, "la cola de IA está ocupada")])
 def test_juego_sin_opcion_encender(estado, motivo):
     texto = turno("hola", red(estado))
-    assert texto == f"La cola del PC no está disponible ({motivo}). ¿Espero o respondo con OpenRouter?"
+    assert motivo in texto and "esté libre" in texto and "?" not in texto
 
 
-def test_openrouter_solo_el_pendiente():
-    preguntar = Preguntas()
-    turno("dime un chiste", red(None))
-    assert turno("openrouter", red(None), preguntar) == "respuesta de openrouter"
-    assert preguntar.prompts == ["dime un chiste"]
-    assert pendientes() is None
-    assert turno("otra cosa", red(LIBRE), preguntar) is None
-    assert preguntar.prompts == ["dime un chiste"]
-
-
-def test_openrouter_fallido_conserva_el_pendiente():
-    turno("dime un chiste", red(None))
-    texto = turno("openrouter", red(None), Preguntas(21, "OpenRouter no respondió: x"))
-    assert "OpenRouter no respondió" in texto
-    assert pendientes()["s1"]["mensaje"] == "dime un chiste"
-
-
-def test_correo_no_ofrece_openrouter():
-    preguntar = Preguntas()
-    texto = turno("resume mi correo de hoy", red(None))
-    assert "OpenRouter" not in texto and "Enciendo el PC" in texto
-    rechazo = turno("openrouter", red(None), preguntar)
-    assert "correo" in rechazo and preguntar.prompts == []
-    assert pendientes()["s1"]["mensaje"] == "resume mi correo de hoy"
-
-
-def test_secreto_no_va_a_openrouter(monkeypatch):
-    monkeypatch.setattr(hook, "contiene_secreto", lambda t: "clave123" in t)
-    preguntar = Preguntas()
-    turno("mi clave es clave123", red(None))
-    assert "secreto" in turno("openrouter", red(None), preguntar)
-    assert preguntar.prompts == []
+@pytest.mark.parametrize("mensaje", [
+    "¿por qué falla paperless?", "resume mi correo de hoy", "revisa la agenda", "dime un chiste",
+])
+def test_openrouter_no_recibe_ningun_pendiente_del_chat_habitual(mensaje):
+    assert "OpenRouter" not in turno(mensaje, red(None))
+    assert "chat privado" in turno("openrouter", red(None))
+    assert pendientes()["s1"]["mensaje"] == mensaje
 
 
 def test_enciende_directo():
@@ -265,15 +227,13 @@ def test_el_pendiente_en_espera_no_se_pierde_con_otro_mensaje():
     texto = turno("¿y en Madrid?", red(None))
     assert "Ya tengo una pregunta esperando" in texto and "dime un chiste" in texto
     assert pendientes() == sesion1()
-    assert "Ya tengo una pregunta esperando" in turno("¿y en Madrid?", red(None), Preguntas())
+    assert "Ya tengo una pregunta esperando" in turno("¿y en Madrid?", red(None))
     assert pendientes() == sesion1()
 
 
 def test_un_pendiente_de_otra_sesion_no_se_toca():
     turno("dime un chiste", red(None), sesion="s1")
-    preguntar = Preguntas()
-    assert turno("openrouter", red(None), preguntar, sesion="s2") == PREGUNTA_APAGADO
-    assert preguntar.prompts == []
+    assert turno("openrouter", red(None), sesion="s2") == PREGUNTA_APAGADO
     assert pendientes()["s1"] == {"mensaje": "dime un chiste", "eleccion": None, "creado": AHORA.isoformat()}
     assert pendientes()["s2"]["mensaje"] == "openrouter"
 
@@ -289,16 +249,8 @@ def test_no_son_elecciones(mensaje):
 @pytest.mark.parametrize("mensaje", ["Espera", "¡Espero!", "esperar", "enciéndelo", "Enciende el PC", "openrouter"])
 def test_si_son_elecciones(mensaje):
     turno("dime un chiste", red(None))
-    assert turno(mensaje, red(None), Preguntas()) != PREGUNTA_APAGADO
+    assert turno(mensaje, red(None)) != PREGUNTA_APAGADO
     assert "mensaje" not in (pendientes() or {}) and (pendientes() or {}).get("s1", {}).get("mensaje") != mensaje
-
-
-def test_openrouter_cabe_en_el_timeout_del_hook():
-    preguntar = Preguntas()
-    turno("dime un chiste", red(None))
-    turno("openrouter", red(None), preguntar)
-    assert preguntar.kwargs == {"modelos": ["m1"], "timeout_s": hook.OPENROUTER_TIMEOUT_S}
-    assert 10 + 2 * hook.OPENROUTER_TIMEOUT_S + 20 < hook.HOOK_TIMEOUT_S
 
 
 def test_pendiente_en_espera_caducado_se_descarta_con_aviso_y_se_pregunta_de_nuevo():
@@ -345,19 +297,10 @@ def test_en_espera_enciende_despierta_y_sigue_en_espera():
     assert turno("enciende", red(None)) == "Encendiendo el PC; te contesto cuando esté listo"
 
 
-def test_en_espera_openrouter_responde_el_pendiente():
+def test_en_espera_openrouter_conserva_el_pendiente():
     escribir_json("chat_pendiente", sesion1())
-    preguntar = Preguntas()
-    assert turno("openrouter", red(None), preguntar) == "respuesta de openrouter"
-    assert preguntar.prompts == ["dime un chiste"] and pendientes() is None
-
-
-def test_en_espera_openrouter_rechaza_lo_privado():
-    escribir_json("chat_pendiente", {"s1": {"mensaje": "resume mi correo", "eleccion": "espera",
-                                            "creado": AHORA.isoformat()}})
-    preguntar = Preguntas()
-    assert "correo" in turno("openrouter", red(None), preguntar) and preguntar.prompts == []
-    assert pendientes()["s1"]["mensaje"] == "resume mi correo"
+    assert "chat privado" in turno("openrouter", red(None))
+    assert pendientes() == sesion1()
 
 
 @pytest.mark.parametrize("palabra", ["cancela", "Cancelar"])
@@ -369,7 +312,7 @@ def test_en_espera_cancelar_borra_el_pendiente(palabra):
 def test_el_aviso_de_espera_menciona_las_opciones():
     escribir_json("chat_pendiente", sesion1())
     texto = turno("hola", red(None))
-    assert "enciende el PC" in texto and "openrouter" in texto and "cancelar" in texto
+    assert "enciende el PC" in texto and "openrouter" not in texto and "cancelar" in texto
     assert "enciende" not in turno("hola", red(JUEGO))
 
 

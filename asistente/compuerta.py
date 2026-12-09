@@ -28,7 +28,7 @@ CODIGOS = {"EJECUTAR": 0, "ESPERAR": 10, "HECHO": 12, "EN_CURSO": 12, "AVISAR": 
 EN_CURSO_MAX_H = 3
 AVISO_H = 24
 _ZONA = ZoneInfo("Atlantic/Canary")
-_HORAS_ENCENDIDO = {"cerebro": (4, 15), "correo": (7, 0), "noticias": (8, 0)}
+_HORAS_ENCENDIDO = {"cerebro": (4, 15), "correo": (7, 0), "noticias": (8, 30)}
 _VENTANA_ENCENDIDO = timedelta(minutes=10)
 _ESTADO_ENCENDIDO = "encendidos_programados"
 MOTIVOS = {

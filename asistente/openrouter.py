@@ -19,7 +19,6 @@ from pathlib import Path
 
 from asistente.secretos import contiene_secreto
 from asistente.estado import cargar_config, estado_dir
-from asistente.llm_json import extraer_json
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 # Barrera en código (además de SOUL.md): nada que parezca correo sale hacia OpenRouter.
@@ -29,6 +28,10 @@ _PARECE_CORREO = re.compile(
     re.IGNORECASE | re.MULTILINE)
 ESPERA_429_S = 20  # los :free se limitan a ratos en origen ("temporarily rate-limited upstream")
 _POR_DEFECTO = ["nvidia/nemotron-3.5-super-vl:free", "baidu/ernie-5.5-flash-preview:free"]
+
+
+def parece_correo(texto: str) -> bool:
+    return _PARECE_CORREO.search(texto) is not None
 
 
 def modelos_configurados() -> list[str]:
@@ -60,7 +63,7 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
     texto_total = prompt + "\n" + (sistema or "")
     if contiene_secreto(texto_total):
         return 20, "el prompt contiene el valor de un secreto (.env); no se envía a OpenRouter"
-    if _PARECE_CORREO.search(texto_total):
+    if parece_correo(texto_total):
         return 20, ("el prompt parece contener datos privados (direcciones o cabeceras de correo); "
                     "no se envía a OpenRouter: hazlo con el modelo local")
     clave = _clave()
@@ -70,7 +73,7 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
         modelos = modelos_configurados()
     errores = []
     for modelo in modelos:
-        cuerpo = {"model": modelo, "messages": [
+        cuerpo = {"model": modelo, "provider": {"zdr": True, "data_collection": "deny"}, "messages": [
             {"role": "system", "content": sistema or "Responde en español, de forma directa."},
             {"role": "user", "content": prompt}]}
         if esquema is not None:
@@ -88,6 +91,8 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
                 errores.append(f"{modelo}: respuesta vacía")
                 continue
             if esquema is not None:
+                from asistente.llm_json import extraer_json
+
                 extraer_json(texto)  # ValueError si no es JSON: se prueba el siguiente modelo
             return 0, texto
         except (OSError, ValueError, KeyError, IndexError, TypeError) as e:

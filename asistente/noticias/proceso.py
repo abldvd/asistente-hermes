@@ -261,7 +261,7 @@ def _escribir_informe(deps: Deps, hoy: date, items, dia: dict, props=(), importa
         informe_md(hoy, items, dia["errores"], dia["resumen"], list(props), list(importantes)), encoding="utf-8")
 
 
-def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path | None) -> str | None:
+def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict) -> str | None:
     """Devuelve el texto del paso; None = parar aquí (esperar o día vacío)."""
     hoy = ahora.date()
     repos = cfg.get("fuentes", {}).get("github_releases", [])
@@ -275,8 +275,7 @@ def _paso_resumen(ahora: datetime, cfg: dict, deps: Deps, dia: dict, vault: Path
             deps.terminar(TAREA_RESUMEN)  # sin red o todas las fuentes caídas: no es un día vacío
             return None
         items = filtro.nuevas(items, hist, hoy, repos)
-        palabras = list(cfg.get("temas", [])) + (wiki.palabras_wiki(wiki.leer_indice(vault)) if vault else [])
-        items = filtro.prefiltrar(items, palabras, cfg["max_items"])
+        items = filtro.prefiltrar(items, cfg.get("temas", []), cfg["max_items"])
         dia.update(items=[n.a_dict() for n in items], errores=errores)
         escribir_json(NOMBRE_DIA, dia)
     items = [Noticia.de_dict(d) for d in dia["items"]]
@@ -370,7 +369,7 @@ def ejecutar(ahora: datetime, deps: Deps | None = None) -> str:
         if dia["resumen"] is None and not dia["wiki_hecho"]:
             decision, _ = deps.consultar(TAREA_RESUMEN, usa_gpu=False)
             if decision == "EJECUTAR":
-                texto = _paso_resumen(ahora, cfg, deps, dia, vault)
+                texto = _paso_resumen(ahora, cfg, deps, dia)
                 if texto:
                     partes.append(texto)
         if dia["resumen"] is not None and not dia["wiki_hecho"]:

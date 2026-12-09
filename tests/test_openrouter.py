@@ -27,6 +27,7 @@ def test_pregunta_devuelve_el_texto_y_usa_el_modelo_configurado(monkeypatch, cla
     monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
     assert openrouter.preguntar("2+2", modelos=["m1"]) == (0, "4")
     assert enviados[0]["model"] == "m1" and enviados[0]["messages"][-1]["content"] == "2+2"
+    assert enviados[0]["provider"] == {"zdr": True, "data_collection": "deny"}
 
 
 def test_si_el_primero_falla_prueba_el_siguiente(monkeypatch, clave):

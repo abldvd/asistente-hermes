@@ -115,6 +115,13 @@ def test_con_la_compuerta_en_espera_usa_openrouter(tmp_path):
     assert len(f.prompts_or) == 1 and all(e is not proceso.ESQUEMA_A for _, e in f.locales)
 
 
+def test_resumen_publico_no_consulta_indice_privado(tmp_path, monkeypatch):
+    f = Falso(tmp_path, gpu="ESPERAR")
+    monkeypatch.setattr(proceso.wiki, "palabras_wiki", lambda *_: pytest.fail("el índice es privado"))
+    assert proceso.ejecutar(AHORA, f.deps()).startswith("📰")
+    assert len(f.prompts_or) == 1
+
+
 def test_openrouter_solo_recibe_modelos_gratis(tmp_path):
     f = Falso(tmp_path, cola_caida=True)
     vistos = []
