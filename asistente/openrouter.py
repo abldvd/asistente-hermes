@@ -59,9 +59,9 @@ def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
 
 def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 150,
               sistema: str | None = None, esquema: dict | None = None, *,
-              zdr: bool = True) -> tuple[int, str]:
+              zdr: bool = True, contexto: tuple[tuple[str, str], ...] = ()) -> tuple[int, str]:
     """Pregunta a la cadena de modelos. Con `esquema`, pide JSON y solo acepta una respuesta que lo sea."""
-    texto_total = prompt + "\n" + (sistema or "")
+    texto_total = "\n".join([prompt, sistema or "", *(texto for turno in contexto for texto in turno)])
     if contiene_secreto(texto_total):
         return 20, "el prompt contiene el valor de un secreto (.env); no se envía a OpenRouter"
     if parece_correo(texto_total):
@@ -76,10 +76,12 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
     if zdr:
         proveedor["zdr"] = True
     errores = []
+    mensajes = [{"role": "system", "content": sistema or "Responde en español, de forma directa."}]
+    for pregunta, respuesta in contexto:
+        mensajes.extend(({"role": "user", "content": pregunta}, {"role": "assistant", "content": respuesta}))
+    mensajes.append({"role": "user", "content": prompt})
     for modelo in modelos:
-        cuerpo = {"model": modelo, "provider": proveedor, "messages": [
-            {"role": "system", "content": sistema or "Responde en español, de forma directa."},
-            {"role": "user", "content": prompt}]}
+        cuerpo = {"model": modelo, "provider": proveedor, "messages": mensajes}
         if esquema is not None:
             cuerpo["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "respuesta", "strict": True, "schema": esquema}}

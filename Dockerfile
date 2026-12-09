@@ -45,6 +45,7 @@ ENV PATH="/home/hermes/.local/bin:${PATH}" \
 COPY --chown=hermes:hermes asistente /opt/asistente/asistente
 COPY --chown=hermes:hermes config /opt/asistente/config
 COPY --chown=hermes:hermes scripts /opt/asistente/scripts
+RUN python3 /opt/asistente/scripts/integrar_tema_openrouter.py /opt/hermes/agent/plugins/platforms/telegram/adapter.py
 COPY --chown=hermes:hermes skills /opt/asistente/skills
 COPY --chown=hermes:hermes pytest.ini /opt/asistente/pytest.ini
 

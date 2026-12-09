@@ -53,3 +53,28 @@ def test_rechaza_datos_sensibles_y_adjuntos(publico, texto, adjuntos):
     chat, llamadas = publico
     assert chat.proponer("persona", texto, AHORA, adjuntos=adjuntos) is None
     assert llamadas == []
+
+
+def test_el_contexto_publico_se_conserva_y_se_muestra_en_la_propuesta(monkeypatch, tmp_path):
+    enviados = []
+    def proveedor(texto, *, contexto, **opciones):
+        enviados.append((texto, contexto))
+        return 0, "Respuesta de prueba"
+
+    monkeypatch.setattr(chat_publico.openrouter, "preguntar", proveedor)
+    ruta = tmp_path / "publico.sqlite3"
+    chat = chat_publico.ChatPublico(ruta)
+    primera = chat.proponer("persona", "Pregunta pública", AHORA)
+    assert primera.contexto == ()
+    chat.confirmar("persona", primera.id, AHORA)
+    chat = chat_publico.ChatPublico(ruta)
+    segunda = chat.proponer("persona", "¿Puedes ampliar?", AHORA)
+    assert segunda.contexto == (("Pregunta pública", "Respuesta de prueba"),)
+    assert chat.proponer("otra", "Pregunta distinta", AHORA).contexto == ()
+    chat.confirmar("persona", segunda.id, AHORA)
+    assert enviados == [
+        ("Pregunta pública", ()),
+        ("¿Puedes ampliar?", (("Pregunta pública", "Respuesta de prueba"),)),
+    ]
+    chat.reiniciar("persona")
+    assert chat.proponer("persona", "Nueva pregunta", AHORA).contexto == ()
