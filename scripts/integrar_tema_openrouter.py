@@ -7,6 +7,9 @@ import sys
 def integrar(ruta: Path) -> None:
     anterior = '        table = getattr(app, "handlers", None)\n        prior = {id(h)'
     nuevo = (
+        "        import sys\n"
+        "        if \"/opt/asistente\" not in sys.path:\n"
+        "            sys.path.insert(0, \"/opt/asistente\")\n"
         "        from asistente.tema_openrouter_gateway import registrar\n"
         "        registrar(app)\n"
         + anterior
