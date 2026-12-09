@@ -61,7 +61,7 @@ class ChatPublico:
             del self._pendientes[autor]
             if propuesta.caduca <= ahora:
                 return None
-        modelos = [modelo for modelo in openrouter.modelos_configurados() if modelo.endswith(":free")]
-        if not modelos:
-            return 21, "No hay modelos gratuitos configurados."
-        return openrouter.preguntar(propuesta.texto, modelos=modelos, sistema=INSTRUCCION)
+        return openrouter.preguntar(
+            propuesta.texto, modelos=["meta/muse-ember-1.1:free"],
+            sistema=INSTRUCCION, zdr=False,
+        )

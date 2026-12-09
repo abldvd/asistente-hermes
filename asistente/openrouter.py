@@ -58,7 +58,8 @@ def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
 
 
 def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 150,
-              sistema: str | None = None, esquema: dict | None = None) -> tuple[int, str]:
+              sistema: str | None = None, esquema: dict | None = None, *,
+              zdr: bool = True) -> tuple[int, str]:
     """Pregunta a la cadena de modelos. Con `esquema`, pide JSON y solo acepta una respuesta que lo sea."""
     texto_total = prompt + "\n" + (sistema or "")
     if contiene_secreto(texto_total):
@@ -71,9 +72,12 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
         return 20, "falta OPENROUTER_API_KEY en el entorno"
     if modelos is None:
         modelos = modelos_configurados()
+    proveedor = {"data_collection": "deny"}
+    if zdr:
+        proveedor["zdr"] = True
     errores = []
     for modelo in modelos:
-        cuerpo = {"model": modelo, "provider": {"zdr": True, "data_collection": "deny"}, "messages": [
+        cuerpo = {"model": modelo, "provider": proveedor, "messages": [
             {"role": "system", "content": sistema or "Responde en español, de forma directa."},
             {"role": "user", "content": prompt}]}
         if esquema is not None:

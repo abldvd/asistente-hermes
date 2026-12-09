@@ -11,12 +11,10 @@ AHORA = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
 def publico(monkeypatch):
     llamadas = []
 
-    def proveedor(texto, *, modelos, sistema):
-        llamadas.append((texto, modelos, sistema))
+    def proveedor(texto, *, modelos, sistema, zdr):
+        llamadas.append((texto, modelos, sistema, zdr))
         return 0, "Respuesta de prueba"
 
-    monkeypatch.setattr(chat_publico.openrouter, "modelos_configurados",
-                        lambda: ["prueba/pago", "prueba/modelo:free"])
     monkeypatch.setattr(chat_publico.openrouter, "preguntar", proveedor)
     return chat_publico.ChatPublico(), llamadas
 
@@ -30,7 +28,7 @@ def test_solo_texto_nuevo_confirmado_por_su_autor(publico):
     assert chat.confirmar("otra", propuesta.id, AHORA) is None
     assert chat.confirmar("persona", propuesta.id, AHORA) == (0, "Respuesta de prueba")
     assert chat.confirmar("persona", propuesta.id, AHORA) is None
-    assert llamadas == [(texto, ["prueba/modelo:free"], chat_publico.INSTRUCCION)]
+    assert llamadas == [(texto, ["meta/muse-ember-1.1:free"], chat_publico.INSTRUCCION, False)]
 
 
 def test_editar_cancelar_y_caducar_invalidan_la_confirmacion(publico):
