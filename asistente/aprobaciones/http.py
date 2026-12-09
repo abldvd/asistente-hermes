@@ -1,8 +1,11 @@
 """Interfaces HTTP separadas para crear solicitudes y aprobarlas."""
 
+import base64
+import hashlib
 import hmac
 import json
 import re
+from datetime import datetime, timezone
 from html import escape
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -15,15 +18,75 @@ _RUTA = re.compile(r"/solicitudes/([a-f0-9]{32})")
 _CUERPO_MAX = 4096
 
 
+_ESTILOS = """
+:root {
+    color-scheme: dark;
+    font: 1rem/1.5 Roboto, system-ui, sans-serif;
+    color: #eee5d9;
+    background: #141210;
+}
+* { box-sizing: border-box; }
+body {
+    min-block-size: 100svh;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: clamp(1rem, 5vw, 3rem);
+}
+main {
+    inline-size: min(100%, 34rem);
+    padding: clamp(1.25rem, 5vw, 2rem);
+    border: 1px solid #554b3b;
+    border-radius: 1.75rem;
+    background: #211e19;
+    box-shadow: 0 1rem 3rem #0005;
+}
+header p, dt { color: #cbbfae; font-size: .875rem; }
+h1 { margin: .25rem 0 1rem; font-size: clamp(1.65rem, 6vw, 2.4rem); line-height: 1.15; }
+header p, dd { margin: 0; }
+.aviso, .resultado { padding: .8rem 1rem; border-radius: 1rem; }
+.aviso { background: #463719; color: #ffe2a1; }
+.resultado { background: #352e24; margin-block-end: 0; font-weight: 650; }
+dl { display: grid; gap: .75rem; background: #2b261f; padding: 1rem; border-radius: 1rem; }
+dd { overflow-wrap: anywhere; }
+button {
+    inline-size: 100%;
+    min-block-size: 3rem;
+    padding: .7rem 1.25rem;
+    border: 0;
+    border-radius: 100vmax;
+    background: #ebc46f;
+    color: #2a1c00;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+button:hover { background: #ffda8b; }
+button:focus-visible { outline: 2px solid #ffda8b; outline-offset: 4px; }
+"""
+_HASH_ESTILOS = base64.b64encode(hashlib.sha256(_ESTILOS.encode()).digest()).decode()
+_ESTADOS = {
+    "pendiente": "Pendiente de aprobación",
+    "caducada": "Solicitud caducada",
+    "ejecutando": "Acción en curso",
+    "ejecutada": "Acción completada",
+    "fallida": "La acción ha fallado",
+    "incierta": "Resultado sin confirmar",
+}
+
+
 def _respuesta(iniciar, codigo: int, texto: str, tipo: str = "text/plain") -> list[bytes]:
     datos = texto.encode()
+    politica = "default-src 'none'; form-action 'self'; frame-ancestors 'none'"
+    if tipo == "text/html":
+        politica += f"; style-src 'sha256-{_HASH_ESTILOS}'"
     iniciar(f"{codigo} {HTTPStatus(codigo).phrase}", [
         ("Content-Type", f"{tipo}; charset=utf-8"),
         ("Content-Length", str(len(datos))),
         ("Cache-Control", "no-store"),
-        ("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'"),
+        ("Content-Security-Policy", politica),
         ("X-Content-Type-Options", "nosniff"),
-        ("Referrer-Policy", "no-referrer"),
+        ("Referrer-Policy", "same-origin"),
     ])
     return [datos]
 
@@ -77,31 +140,42 @@ def _pagina(solicitud: Solicitud, csrf: str, ahora: int, aviso: str) -> str:
     objetivo = accion["app"] if "app" in accion else (
         f"{accion['namespace']} · {accion['tipo']}/{accion['nombre']}"
     )
-    detalle = [
-        f"<p>Acción: <strong>{escape(accion['verbo'])}</strong></p>",
-        f"<p>Objetivo: <strong>{escape(objetivo)}</strong></p>",
-    ]
-    if aviso:
-        detalle.insert(0, f"<p><strong>{escape(aviso)}</strong></p>")
+    detalle = [f"<div><dt>Objetivo</dt><dd>{escape(objetivo)}</dd></div>"]
     if accion["verbo"] == "sincronizar":
-        revisiones = ", ".join(identidad["revisiones"])
-        destino = json.dumps(identidad["destino"], ensure_ascii=False)
-        fuentes = json.dumps(identidad["fuentes"], ensure_ascii=False)
-        detalle.extend([f"<p>Revisiones: {escape(revisiones)}</p>",
-                        f"<p>Fuentes: {escape(fuentes)}</p>",
-                        f"<p>Destino: {escape(destino)}</p>"])
+        campos = {
+            "Revisiones": ", ".join(identidad["revisiones"]),
+            "Fuentes": json.dumps(identidad["fuentes"], ensure_ascii=False),
+            "Destino": json.dumps(identidad["destino"], ensure_ascii=False),
+        }
+        detalle.extend(f"<div><dt>{etiqueta}</dt><dd>{escape(valor)}</dd></div>"
+                       for etiqueta, valor in campos.items())
     estado = solicitud.estado
-    if estado == "pendiente" and solicitud.caduca <= ahora:
-        estado = "caducada"
-    detalle.append(f"<p>Estado: {escape(estado)}</p>")
+    formulario = ""
     if estado == "pendiente":
-        detalle.append('<form method="post">'
-                       f'<input type="hidden" name="csrf" value="{csrf}">'
-                       '<button type="submit">Aprobar esta acción</button></form>')
-    return ('<!doctype html><html lang="es"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Aprobación de Hermes</title><main><h1>Aprobación de Hermes</h1>'
-            + "".join(detalle) + "</main></html>")
+        if solicitud.caduca <= ahora:
+            estado = "caducada"
+        else:
+            caduca = datetime.fromtimestamp(solicitud.caduca, tz=timezone.utc)
+            detalle.append(
+                f'<div><dt>Caduca</dt><dd><time datetime="{caduca.isoformat()}">'
+                f'{caduca:%H:%M:%S} UTC</time></dd></div>'
+            )
+            formulario = (
+                '<form method="post">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                '<button type="submit">Aprobar esta acción</button></form>'
+            )
+    verbo = escape(accion["verbo"].capitalize())
+    banner = f'<p class="aviso">{escape(aviso)}</p>' if aviso else ""
+    resultado = f'<p class="resultado" role="status">{_ESTADOS[estado]}</p>'
+    return (
+        '<!doctype html><html lang="es"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Aprobación de Hermes</title>'
+        f'<style>{_ESTILOS}</style></head><body><main>'
+        f'<header><p>Aprobación de Hermes</p><h1>{verbo}</h1></header>{banner}'
+        f'<dl>{"".join(detalle)}</dl>{formulario or resultado}</main></body></html>'
+    )
 
 
 def crear_web(servicio: Servicio, *, origen: str, clave_csrf: bytes, grupo: str,

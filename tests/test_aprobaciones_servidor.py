@@ -38,7 +38,7 @@ def test_piloto_separa_canales_y_solo_simula_la_accion(tmp_path):
             **identidad, "Origin": "https://aprobacion.test",
             "Content-Type": "application/x-www-form-urlencoded",
         })
-        assert estado == 200 and "ejecutada" in resultado and "Simulación" in resultado
+        assert estado == 200 and "Acción completada" in resultado and "Simulación" in resultado
     finally:
         for servidor, hilo in zip((api, web), hilos, strict=True):
             servidor.shutdown()

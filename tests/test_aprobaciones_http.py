@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import io
 import json
 import re
@@ -36,14 +38,19 @@ def entorno(tmp_path):
     return servicio, operaciones, api, web
 
 
-def pedir(app, metodo, ruta, *, contenido="", **cabeceras):
+def pedir(app, metodo, ruta, *, contenido="", headers=None, **cabeceras):
     entorno = {}
     setup_testing_defaults(entorno)
     datos = contenido.encode()
     entorno.update(REQUEST_METHOD=metodo, PATH_INFO=ruta, CONTENT_LENGTH=str(len(datos)),
                    **{"wsgi.input": io.BytesIO(datos)}, **cabeceras)
     respuesta = []
-    cuerpo = b"".join(app(entorno, lambda estado, _: respuesta.append(estado)))
+    def iniciar(estado, cabeceras_respuesta):
+        respuesta.append(estado)
+        if headers is not None:
+            headers.update(cabeceras_respuesta)
+
+    cuerpo = b"".join(app(entorno, iniciar))
     return int(respuesta[0].split()[0]), cuerpo.decode()
 
 
@@ -69,19 +76,30 @@ def test_web_exige_identidad_y_un_post_del_mismo_origen(entorno):
                "HTTP_COOKIE": "authelia_hermes=sesion-uno"}
     assert pedir(web, "GET", ruta)[0] == 403
     assert pedir(web, "GET", ruta, HTTP_REMOTE_USER="persona", HTTP_REMOTE_GROUPS="otro")[0] == 403
-    estado, formulario = pedir(web, "GET", ruta, **usuario)
+    headers = {}
+    estado, formulario = pedir(web, "GET", ruta, headers=headers, **usuario)
+    assert headers["Referrer-Policy"] == "same-origin"
     assert estado == 200 and "deployment/demo" in formulario
+    assert '<time datetime="' in formulario
+    css = re.search(r"<style>(.*?)</style>", formulario, re.DOTALL)[1]
+    hash_css = base64.b64encode(hashlib.sha256(css.encode()).digest()).decode()
+    assert f"style-src 'sha256-{hash_css}'" in headers["Content-Security-Policy"]
     assert operaciones.ejecutadas == 0
     csrf = re.search(r'name="csrf" value="([^"]+)"', formulario)[1]
     cuerpo = urlencode({"csrf": csrf})
     cabeceras = {**usuario, "CONTENT_TYPE": "application/x-www-form-urlencoded"}
     assert pedir(web, "POST", ruta, contenido=cuerpo, **cabeceras)[0] == 403
+    for origen in ("null", "https://otro.prueba.invalid"):
+        assert pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=origen, **cabeceras)[0] == 403
     assert pedir(web, "POST", ruta, contenido="csrf=falso", HTTP_ORIGIN=ORIGEN, **cabeceras)[0] == 403
     assert pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=ORIGEN,
                  **{**cabeceras, "HTTP_REMOTE_USER": "otra"})[0] == 403
     assert pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=ORIGEN,
                  **{**cabeceras, "HTTP_COOKIE": "authelia_hermes=sesion-dos"})[0] == 403
     assert operaciones.ejecutadas == 0
-    assert pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=ORIGEN, **cabeceras)[0] == 200
+    estado, resultado = pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=ORIGEN, **cabeceras)
+    assert estado == 200
+    assert "Acción completada" in resultado
+    assert "<form" not in resultado
     assert pedir(web, "POST", ruta, contenido=cuerpo, HTTP_ORIGIN=ORIGEN, **cabeceras)[0] == 409
     assert operaciones.ejecutadas == 1
