@@ -1,7 +1,7 @@
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY asistente/__init__.py asistente/__init__.py
-COPY asistente/aprobaciones/ asistente/aprobaciones/
+COPY --chown=1000:1000 asistente/__init__.py asistente/__init__.py
+COPY --chown=1000:1000 asistente/aprobaciones/ asistente/aprobaciones/
 USER 1000:1000
 ENTRYPOINT ["python3", "-m", "asistente.aprobaciones.servidor"]
