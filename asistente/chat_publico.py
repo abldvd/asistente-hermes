@@ -9,7 +9,7 @@ from threading import Lock
 from asistente import openrouter
 from asistente.secretos import contiene_secreto
 
-INSTRUCCION = "Responde en español a la pregunta. Usa únicamente el texto recibido."
+INSTRUCCION = "Responde en español a la pregunta. Puedes razonar y usar tus conocimientos generales. Si la pregunta se refiere a un texto incluido, basa la respuesta en ese texto."
 _CADUCIDAD = timedelta(minutes=5)
 _MAX_TEXTO = 2000
 _CREDENCIAL = re.compile(
