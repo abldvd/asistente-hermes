@@ -45,9 +45,13 @@ class ChatPublico:
             self._pendientes[autor] = propuesta
             return propuesta
 
-    def cancelar(self, autor: str) -> None:
+    def cancelar(self, autor: str, id_propuesta: str | None = None) -> bool:
         with self._cerrojo:
-            self._pendientes.pop(autor, None)
+            propuesta = self._pendientes.get(autor)
+            if propuesta is None or (id_propuesta is not None and propuesta.id != id_propuesta):
+                return False
+            del self._pendientes[autor]
+            return True
 
     def confirmar(self, autor: str, id_propuesta: str, ahora: datetime) -> tuple[int, str] | None:
         with self._cerrojo:

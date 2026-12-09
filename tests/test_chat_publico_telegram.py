@@ -4,23 +4,29 @@ from asistente import chat_publico
 from asistente.chat_publico_telegram import responder
 
 AHORA = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
-GRUPO, TEMA = -10012345, 99
+GRUPO, TEMA, BOT = -10012345, 99, 123
 
 
-def mensaje(texto, *, usuario=7, grupo=GRUPO, tema=TEMA, chat="supergroup", tipo="message"):
+def mensaje(texto, *, usuario=7, grupo=GRUPO, tema=TEMA, chat="supergroup", tipo="message", **extra):
     return {tipo: {"chat": {"type": chat, "id": grupo}, "from": {"id": usuario},
                    "is_topic_message": True, "message_thread_id": tema,
-                   "date": int(AHORA.timestamp()), "text": texto}}
+                   "date": int(AHORA.timestamp()), "text": texto, **extra}}
 
 
-def test_receptor_acepta_solo_comandos_del_grupo_tema_y_autor_configurados(monkeypatch):
+def callback(dato, *, tema=TEMA, usuario=7):
+    original = mensaje("pregunta", tema=tema, usuario=BOT)["message"]
+    return {"callback_query": {"id": "test", "from": {"id": usuario}, "message": original, "data": dato}}
+
+
+def test_receptor_acepta_respuesta_sin_comando_y_confirma_con_boton(monkeypatch):
     chat = chat_publico.ChatPublico()
     enviados = []
     monkeypatch.setattr(chat_publico.openrouter, "preguntar",
                         lambda texto, **_: (enviados.append(texto) or 0, "respuesta"))
 
     def entrada(update):
-        return responder(update, chat, {"7"}, AHORA, grupo=GRUPO, tema=TEMA, bot="hermes_publico_bot")
+        return responder(update, chat, {"7"}, AHORA, grupo=GRUPO, tema=TEMA,
+                         bot="hermes_publico_bot", bot_id=BOT)
 
     peticion = "/publico@hermes_publico_bot ¿Cuánto es 17 × 23?"
     assert entrada(mensaje(peticion, usuario=8)) is None
@@ -30,16 +36,24 @@ def test_receptor_acepta_solo_comandos_del_grupo_tema_y_autor_configurados(monke
     assert entrada(mensaje("/publico@hermes_privado_bot texto")) is None
     assert entrada(mensaje("texto suelto")) is None
 
-    grupo, tema, preview = entrada(mensaje(peticion))
-    assert (grupo, tema) == (GRUPO, TEMA)
-    comando = preview.splitlines()[-1]
-    assert comando.startswith("/confirmar@hermes_publico_bot ")
-    assert entrada(mensaje(comando, tema=55)) is None
+    inicio = entrada(mensaje("/publico@hermes_publico_bot"))
+    assert inicio["reply_markup"]["force_reply"] is True
+    texto = "¿Cuánto es 19 × 27?"
+    preview = entrada(mensaje(texto, reply_to_message={"from": {"id": BOT}}))
+    assert preview["chat_id"] == GRUPO and preview["message_thread_id"] == TEMA
+    assert texto in preview["text"]
+    confirmar, cancelar = preview["reply_markup"]["inline_keyboard"][0]
+    dato = confirmar["callback_data"]
+    assert entrada(callback(dato, tema=55)) is None
+    assert entrada(callback(dato, usuario=9)) is None
     assert entrada(mensaje("texto editado", tema=55, tipo="edited_message")) is None
     assert enviados == []
-    assert entrada(mensaje("texto editado", tipo="edited_message")) is None
-    assert "caducó" in entrada(mensaje(comando))[2]
-    assert enviados == []
-    preview = entrada(mensaje("/publico ¿Cuánto es 19 × 27?"))[2]
-    assert entrada(mensaje(preview.splitlines()[-1])) == (GRUPO, TEMA, "respuesta")
-    assert enviados == ["¿Cuánto es 19 × 27?"]
+    assert entrada(callback(dato))["text"] == "respuesta"
+    assert enviados == [texto]
+    assert "caducó" in entrada(callback(dato))["text"]
+
+    preview = entrada(mensaje(peticion))
+    confirmar, cancelar = preview["reply_markup"]["inline_keyboard"][0]
+    assert "cancelada" in entrada(callback(cancelar["callback_data"]))["text"]
+    assert "caducó" in entrada(callback(confirmar["callback_data"]))["text"]
+    assert enviados == [texto]
