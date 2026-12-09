@@ -36,7 +36,7 @@ _CONFIRMAR_SUG = re.compile(r"asistente\.sugerencias\s+confirmar\s+(\d+)")
 # Una única invocación limpia de una CLI del asistente, sin encadenar ni redirigir nada.
 _UNA_INVOCACION = re.compile(
     r'^\s*(?:"?/[^"\s;&|<>`$]*python3?"?|python3?|PY)'
-    r"\s+-m\s+asistente\.(?:google\.(?:gmail|calendario)|sugerencias|cluster)\s+"
+    r"\s+-m\s+asistente\.(?:google\.(?:gmail|calendario)|sugerencias)\s+"
     r"""[^;&|<>`$\r\n^%]*$""")
 # Cualquier CLI del asistente (compuerta, correo_diario...), también una sola invocación limpia.
 _INVOCACION_ASISTENTE = re.compile(
@@ -120,13 +120,6 @@ def _resumen(modulo: str, args: list[str]) -> str:
                     f"en la cuenta {cuenta}.")
         if sub == "borrar":
             return f"Borrar el evento {_ver(_bruto(args, '--id'))} de la cuenta {cuenta}."
-    if modulo == "asistente.cluster":
-        posicionales = [a for a in args[1:] if not a.startswith("-")]
-        if sub in ("reiniciar", "borrar-pod") and len(posicionales) >= 2:
-            ns, nombre = posicionales[0], posicionales[-1]
-            return f"{'Reiniciar' if sub == 'reiniciar' else 'Borrar pod'} {_ver(ns)}/{_ver(nombre)}."
-        if sub == "sincronizar" and posicionales:
-            return f"Sincronizar la app {_ver(posicionales[0])} en Argo CD."
     return "Acción que requiere tu aprobación."
 
 
@@ -183,6 +176,8 @@ def decidir(entrada: dict) -> dict | None:
     if herramienta not in _TERMINAL:
         return _bloquear("Las acciones con confirmación solo se pueden lanzar como comando de terminal.")
     comando = texto.strip()
+    if confirmado and " -m asistente.cluster " in comando:
+        return _bloquear("Las acciones del clúster se aprueban en la web.")
     if len(comando) > _MAX_COMANDO or comando.count("asistente.") != 1 or not _UNA_INVOCACION.match(comando):
         return _bloquear("Una acción con confirmación debe ser UNA sola invocación de la CLI del asistente, "
                          "sin encadenar, redirigir ni otros comandos, y de menos de 1000 caracteres.")

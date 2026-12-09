@@ -1,10 +1,7 @@
-"""Estado del clúster k3s y acciones con confirmación, solo con kubectl (cuenta del pod) y la API de Argo CD.
+"""Diagnóstico del clúster k3s y solicitudes de aprobación web.
 
-CLI: python -m asistente.cluster {resumen,pods,describe,eventos,logs,apps,reiniciar,borrar-pod,sincronizar,refrescar}
-Códigos: 0 ok, 20 denegado (falta --confirmado o el namespace no admite acciones), 21 error.
-No hay ningún subcomando que lea Secrets. Las acciones piden --confirmado y, como las demás CLI del
-asistente, un vale de aprobación de un solo uso que emite el hook de confirmación.
-Entorno: ARGOCD_URL (URL base del Service de argocd-server, sin barra final) y ARGOCD_TOKEN (Bearer).
+Códigos: 0 ok, 20 denegado, 21 error.
+Entorno de solicitudes: APROBACIONES_URL, APROBACIONES_TOKEN y APROBACIONES_ORIGEN.
 """
 from __future__ import annotations
 
@@ -17,11 +14,11 @@ import subprocess
 import sys
 import unicodedata
 import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+from urllib.parse import urlsplit
 
-from asistente import vales
+from asistente.aprobaciones.transporte import Transporte
 from asistente.estado import cargar_config
 
 MODULO = "asistente.cluster"
@@ -36,7 +33,6 @@ TIMEOUT_S = 30
 VENTANA_REINICIOS = timedelta(hours=1)
 
 Ejecutar = Callable[[list[str]], tuple[int, str]]
-Http = Callable[[str, str, str], tuple[int, dict]]
 
 
 class Denegado(Exception):
@@ -57,23 +53,6 @@ def ejecutar_kubectl(args: list[str]) -> tuple[int, str]:
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, f"{type(e).__name__}: {e}"
     return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or r.stdout))
-
-
-def http_argocd(metodo: str, url: str, token: str) -> tuple[int, dict]:
-    peticion = urllib.request.Request(
-        url, method=metodo, data=b"{}" if metodo == "POST" else None,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(peticion, timeout=TIMEOUT_S) as r:
-            cuerpo, estado = r.read(), r.status
-    except urllib.error.HTTPError as e:
-        cuerpo, estado = e.read(), e.code
-    except (urllib.error.URLError, OSError) as e:
-        raise Fallo(f"no se pudo contactar con Argo CD ({type(e).__name__})") from e
-    try:
-        return estado, json.loads(cuerpo or b"{}")
-    except ValueError:
-        return estado, {}
 
 
 def _nombre(valor: str, que: str) -> str:
@@ -116,18 +95,8 @@ def _kubectl_json(ejecutar: Ejecutar, *args: str) -> dict:
         raise Fallo("kubectl devolvió una salida que no es JSON") from e
 
 
-def _argocd(http: Http, metodo: str, ruta: str) -> dict:
-    url, token = os.environ.get("ARGOCD_URL", "").rstrip("/"), os.environ.get("ARGOCD_TOKEN", "")
-    if not url or not token:
-        raise Fallo("faltan ARGOCD_URL o ARGOCD_TOKEN en el entorno del pod: Argo CD no está configurado")
-    estado, cuerpo = http(metodo, f"{url}{ruta}", token)
-    if estado >= 300:
-        raise Fallo(f"Argo CD respondió {estado}: {str(cuerpo.get('message', ''))[:200]}".rstrip(": "))
-    return cuerpo
-
-
-def _apps(http: Http) -> list[dict]:
-    items = _argocd(http, "GET", "/api/v1/applications").get("items") or []
+def _apps(ejecutar: Ejecutar) -> list[dict]:
+    items = _kubectl_json(ejecutar, "get", "applications.argoproj.io", "-n", "argocd").get("items") or []
     return [{"nombre": i.get("metadata", {}).get("name", "?"),
              "sync": i.get("status", {}).get("sync", {}).get("status", "?"),
              "salud": i.get("status", {}).get("health", {}).get("status", "?")} for i in items]
@@ -180,12 +149,12 @@ def _pods_con_problemas(ejecutar: Ejecutar, ahora: datetime) -> list[str]:
     return lineas
 
 
-def resumen(ejecutar: Ejecutar, http: Http, ahora: datetime) -> str:
+def resumen(ejecutar: Ejecutar, ahora: datetime) -> str:
     secciones = []
     for titulo, obtener in (("Nodos", lambda: _nodos(ejecutar)),
                             ("Pods con problemas", lambda: _pods_con_problemas(ejecutar, ahora)),
                             ("Apps de Argo CD sin Synced/Healthy",
-                             lambda: [f"{a['nombre']}: {a['sync']}/{a['salud']}" for a in _apps(http)
+                             lambda: [f"{a['nombre']}: {a['sync']}/{a['salud']}" for a in _apps(ejecutar)
                                       if (a["sync"], a["salud"]) != ("Synced", "Healthy")])):
         try:
             cuerpo = obtener() or ["ninguno"]
@@ -211,15 +180,34 @@ def logs(ejecutar: Ejecutar, ns: str, pod: str, minutos: int, lineas: int) -> st
     return _marcado(f"logs {ns}/{pod}", texto, MAX_LINEAS_LOGS)
 
 
-def accion(ejecutar: Ejecutar, http: Http, a: argparse.Namespace) -> str:
-    if a.cmd == "reiniciar":
-        _kubectl(ejecutar, "-n", a.ns, "rollout", "restart", f"{a.tipo}/{a.nombre}")
-        return f"Reinicio lanzado: {a.tipo}/{a.nombre} en {a.ns}"
-    if a.cmd == "borrar-pod":
-        _kubectl(ejecutar, "-n", a.ns, "delete", "pod", a.nombre)
-        return f"Pod borrado: {a.ns}/{a.nombre}"
-    _argocd(http, "POST", f"/api/v1/applications/{a.app}/sync")
-    return f"Sincronización lanzada: {a.app}"
+def _solicitar(a: argparse.Namespace) -> str:
+    origen_api = os.environ.get("APROBACIONES_URL", "")
+    token = os.environ.get("APROBACIONES_TOKEN", "")
+    origen_web = os.environ.get("APROBACIONES_ORIGEN", "").rstrip("/")
+    try:
+        web = urlsplit(origen_web)
+        if (web.scheme != "https" or not web.hostname or web.username is not None
+                or web.path or web.query or web.fragment):
+            raise ValueError("Origen web inválido.")
+        if not token:
+            raise ValueError("Falta la credencial.")
+        api = Transporte(origen_api, lambda: token)
+    except ValueError as error:
+        raise Fallo("El canal de aprobación no está configurado correctamente.") from error
+    peticion = {"verbo": a.cmd, "namespace": a.ns, "nombre": a.nombre,
+                "tipo": a.tipo if a.cmd == "reiniciar" else "pod"}
+    try:
+        respuesta = api("POST", "/solicitudes", peticion)
+    except urllib.error.HTTPError as error:
+        if error.code == 403:
+            raise Denegado("El ejecutor no permite esa acción u objetivo.") from error
+        raise Fallo(f"El canal de aprobación respondió {error.code}.") from error
+    except OSError as error:
+        raise Fallo("No se pudo contactar con el canal de aprobación.") from error
+    id_solicitud = respuesta.get("id")
+    if not isinstance(id_solicitud, str) or not re.fullmatch(r"[a-f0-9]{32}", id_solicitud):
+        raise Fallo("El ejecutor devolvió un identificador de solicitud inválido.")
+    return f"Pendiente de aprobación web: {origen_web}/solicitudes/{id_solicitud}"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -253,14 +241,14 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-def _ejecutar_comando(a: argparse.Namespace, argv: list[str], ejecutar: Ejecutar, http: Http, ahora: datetime) -> str:
+def _ejecutar_comando(a: argparse.Namespace, ejecutar: Ejecutar, ahora: datetime) -> str:
     for campo in ("ns", "pod", "nombre", "app"):
         if hasattr(a, campo):
             _nombre(getattr(a, campo), "el nombre" if campo != "ns" else "el namespace")
     if a.cmd == "resumen":
-        return resumen(ejecutar, http, ahora)
+        return resumen(ejecutar, ahora)
     if a.cmd == "apps":
-        return _limpio("\n".join(f"{x['nombre']}: {x['sync']}/{x['salud']}" for x in _apps(http))) or "sin apps"
+        return _limpio("\n".join(f"{x['nombre']}: {x['sync']}/{x['salud']}" for x in _apps(ejecutar))) or "sin apps"
     if a.cmd == "pods":
         return _marcado(f"pods {a.ns}", _kubectl(ejecutar, "-n", a.ns, "get", "pods", "-o", "wide"))
     if a.cmd == "eventos":
@@ -270,26 +258,21 @@ def _ejecutar_comando(a: argparse.Namespace, argv: list[str], ejecutar: Ejecutar
         return _marcado(f"describe {a.ns}/{a.tipo}/{a.nombre}", _kubectl(ejecutar, "-n", a.ns, "describe", f"{a.tipo}/{a.nombre}"))
     if a.cmd == "logs":
         return logs(ejecutar, a.ns, a.pod, a.min, a.lineas)
-    if a.cmd == "refrescar":
-        _argocd(http, "GET", f"/api/v1/applications/{a.app}?refresh=normal")
-        return f"Refresco pedido: {a.app}"
-    if hasattr(a, "ns"):
-        _ns_accion(a.ns)
-    if not a.confirmado:
-        raise Denegado("Necesita confirmación: repite el comando con --confirmado tras enseñar al usuario qué vas a hacer")
-    if not vales.consumir(MODULO, argv):
-        raise Denegado("falta la aprobación del usuario: lanza el comando tal cual para que Hermes "
-                       "se la pida (vale de un solo uso ausente o caducado)")
-    return accion(ejecutar, http, a)
+    if a.cmd in {"sincronizar", "refrescar"}:
+        raise Denegado("Las acciones de Argo CD están deshabilitadas en Hermes.")
+    _ns_accion(a.ns)
+    if a.confirmado:
+        raise Denegado("La aprobación se realiza en la web. Solicita el enlace sin --confirmado.")
+    return _solicitar(a)
 
 
-def main(argv: list[str] | None = None, ejecutar: Ejecutar = ejecutar_kubectl, http: Http = http_argocd,
+def main(argv: list[str] | None = None, ejecutar: Ejecutar = ejecutar_kubectl,
          ahora: datetime | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     argv = sys.argv[1:] if argv is None else list(argv)
     a = _parser().parse_args(argv)
     try:
-        texto = _ejecutar_comando(a, argv, ejecutar, http, ahora or datetime.now(timezone.utc))
+        texto = _ejecutar_comando(a, ejecutar, ahora or datetime.now(timezone.utc))
     except Denegado as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False))
         return 20

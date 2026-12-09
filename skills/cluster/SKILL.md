@@ -1,6 +1,6 @@
 ---
 name: cluster
-description: "Estado del clúster k3s de casa (nodos, pods, eventos, logs, apps de Argo CD) y, con aprobación del usuario, reiniciar un deployment o statefulset, borrar un pod o sincronizar una app. Usar cuando pregunte por el clúster, kubernetes, pods, deployments, logs o Argo CD."
+description: "Estado del clúster k3s de casa (nodos, pods, eventos, logs, apps de Argo CD) y solicitudes de aprobación web para reiniciar un deployment o statefulset o borrar un pod. Usar cuando pregunte por el clúster, kubernetes, pods, deployments, logs o Argo CD."
 version: 1.0.0
 platforms: [linux]
 metadata:
@@ -30,10 +30,10 @@ Usa SOLO estos comandos (terminal, desde la carpeta del repositorio del asistent
 - Eventos: `PY -m asistente.cluster eventos media`
 - Logs (por defecto 15 min y 200 líneas; máximo 500): `PY -m asistente.cluster logs media jellyfin-abc123 --min 30 --lineas 300`
 - Apps de Argo CD: `PY -m asistente.cluster apps`
-- Pedir a Argo CD que compare con Git, sin cambiar nada: `PY -m asistente.cluster refrescar jellyfin`
 
-## Acciones (con confirmación)
+## Solicitudes de aprobación web
 
-- Reiniciar: `PY -m asistente.cluster reiniciar media deployment jellyfin --confirmado`
-- Borrar un pod (el controlador lo recrea): `PY -m asistente.cluster borrar-pod media jellyfin-abc123 --confirmado`
-- Sincronizar una app: `PY -m asistente.cluster sincronizar jellyfin --confirmado`
+- Reiniciar: `PY -m asistente.cluster reiniciar media deployment jellyfin`
+- Solicitar el borrado de un pod: `PY -m asistente.cluster borrar-pod media jellyfin-abc123`
+
+Entrega al usuario el enlace devuelto. La acción queda pendiente hasta que el usuario la apruebe en la web. Una respuesta en Telegram no aprueba la solicitud. El refresco y la sincronización de Argo CD están deshabilitados en Hermes.
