@@ -1,9 +1,10 @@
-"""Llamadas a LLM que deben devolver JSON: extracción tolerante y Ollama local con esquema."""
+"""Llamadas a LLM que deben devolver JSON: extracción tolerante y modelo local de la cola con esquema."""
 from __future__ import annotations
 
 import json
 import re
-import urllib.request
+
+from asistente import cola
 
 _VALLA = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
@@ -33,10 +34,8 @@ def extraer_json(texto: str) -> dict:
     raise ValueError("la respuesta no contiene un objeto JSON")
 
 
-def local(url: str, modelo: str, mensajes: list[dict], esquema: dict, timeout_s: int = 900) -> dict:
-    """Ollama /api/chat sin herramientas, con salida restringida al esquema."""
-    cuerpo = json.dumps({"model": modelo, "messages": mensajes, "format": esquema, "stream": False,
-                         "options": {"temperature": 0.2}}).encode()
-    req = urllib.request.Request(url, data=cuerpo, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout_s) as r:
-        return extraer_json(json.load(r)["message"]["content"])
+def local(modelo: str, mensajes: list[dict], esquema: dict, timeout_s: int = 900) -> dict:
+    """Chat de la cola (API de Ollama) sin herramientas, con salida restringida al esquema."""
+    respuesta = cola.peticion("/api/chat", {"model": modelo, "messages": mensajes, "format": esquema,
+                                            "stream": False, "options": {"temperature": 0.2}}, timeout_s)
+    return extraer_json(respuesta["message"]["content"])

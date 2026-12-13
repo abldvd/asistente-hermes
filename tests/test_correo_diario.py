@@ -109,16 +109,16 @@ def test_cuenta_sin_token_no_bloquea_la_otra(monkeypatch):
     assert "personal" not in leer_json("correo_lote", {})["cuentas"]
 
 
-@pytest.mark.parametrize("decision", ["ESPERAR", "HECHO", "YA_SALTADO"])
+@pytest.mark.parametrize("decision", ["ESPERAR", "HECHO", "EN_CURSO"])
 def test_precheck_sin_ejecutar_no_despierta(monkeypatch, decision):
-    monkeypatch.setattr(correo_diario, "_compuerta", lambda: (decision, "juego abierto"))
+    monkeypatch.setattr(correo_diario, "_compuerta", lambda: (decision, "GPU ocupada"))
     assert precheck(AHORA).strip() == '{"wakeAgent": false}'
 
 
-def test_precheck_saltar_avisa(monkeypatch):
-    monkeypatch.setattr(correo_diario, "_compuerta", lambda: ("SALTAR", "juego abierto"))
+def test_precheck_avisar_avisa(monkeypatch):
+    monkeypatch.setattr(correo_diario, "_compuerta", lambda: ("AVISAR", "Llevo 24 h sin poder hacer correo: GPU ocupada"))
     salida = precheck(AHORA)
-    assert "juego abierto" in salida and json.loads(salida.strip().splitlines()[-1])["wakeAgent"] is True
+    assert "GPU ocupada" in salida and json.loads(salida.strip().splitlines()[-1])["wakeAgent"] is True
 
 
 def test_precheck_sin_correos_cierra_y_no_despierta(monkeypatch):

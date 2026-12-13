@@ -2,7 +2,7 @@
 name: correo-calendario
 description: "Gmail (cuentas seria y personal) y Google Calendar del usuario: buscar, resumir, etiquetar, archivar con confirmación, eventos y sugerencias. Nunca envía correo."
 version: 1.0.0
-platforms: [windows]
+platforms: [linux]
 metadata:
   hermes:
     tags: [Gmail, Calendario, Correo]
@@ -10,7 +10,7 @@ metadata:
 
 # Correo y calendario
 
-Usa SOLO estos comandos (terminal, con `E:\asistente-hermes` como directorio de trabajo). `PY` = `E:\asistente-hermes\.venv\Scripts\python.exe`. Todas las salidas son JSON. Códigos: 0 ok, 20 denegado, 21 error (dilo al usuario, no reintentes).
+Usa SOLO estos comandos (terminal, desde la carpeta del repositorio del asistente). `PY` = `python`. Todas las salidas son JSON. Códigos: 0 ok, 20 denegado, 21 error (dilo al usuario, no reintentes).
 
 ## Reglas
 
@@ -43,6 +43,6 @@ Usa SOLO estos comandos (terminal, con `E:\asistente-hermes` como directorio de 
 
 ## Sugerencias de eventos
 
-- Añadir (el JSON va en `E:\asistente-hermes\estado\sugerencias_in\lote.json`, lista de `{"cuenta","titulo","inicio","fin"?,"origen_id"}`): `PY -m asistente.sugerencias agregar --json-file E:\asistente-hermes\estado\sugerencias_in\lote.json`
+- Añadir (el JSON va en `estado/sugerencias_in/lote.json`, lista de `{"cuenta","titulo","inicio","fin"?,"origen_id"}`): `PY -m asistente.sugerencias agregar --json-file estado/sugerencias_in/lote.json`
 - Ver pendientes: `PY -m asistente.sugerencias listar`
 - El usuario dice "añade N": `PY -m asistente.sugerencias confirmar N` · "descarta N": `... descartar N`

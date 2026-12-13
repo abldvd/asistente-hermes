@@ -1,7 +1,6 @@
 """Cron `empleo` (--no-agent): lanza el Job Hunter detrás de la compuerta y resume el día.
 
-Su salida se entrega tal cual por Telegram (tema Empleo); vacía = silencio. El Job Hunter sigue
-usando `claude -p` por dentro, por eso la compuerta exige cuota de Claude.
+Su salida se entrega tal cual por Telegram (tema Empleo); vacía = silencio.
 """
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ TAREA = "empleo"
 
 
 def _cfg() -> dict:
-    return {"dir": "E:/job-hunter", "desde": "08:00", "max_lineas": 5, "timeout_s": 3300,
+    return {"dir": "~/job-hunter", "desde": "08:00", "max_lineas": 5, "timeout_s": 3300,
             **cargar_config().get("empleo", {})}
 
 
@@ -75,9 +74,9 @@ def ejecutar(ahora: datetime, lanzar: Callable[[Path, Path, int], int] = lanzar_
     cfg = _cfg()
     if ahora.time() < time.fromisoformat(cfg["desde"]):
         return ""
-    decision, motivos = consultar(TAREA, requiere_claude=True)
-    if decision == "SALTAR":
-        return f"⏭️ Job Hunter de hoy saltado: {motivos}"
+    decision, motivos = consultar(TAREA, puede_despertar=True)
+    if decision == "AVISAR":
+        return f"⚠️ {motivos}"
     if decision != "EJECUTAR":
         return ""
     dir_jh = ruta(cfg["dir"], "JOB_HUNTER_DIR")

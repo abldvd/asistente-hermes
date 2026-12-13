@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from asistente.cola import ColaNoDisponible, Disponibilidad
 from asistente.estado import leer_json
 from asistente.noticias import proceso
 from asistente.noticias.modelo import Noticia
@@ -21,7 +22,7 @@ INDICE = """# Índice
 """
 CFG = {"desde": "08:30", "ventana_max_h": 48, "max_items": 60, "historial_dias": 30, "titulares_previos_dias": 3,
        "max_propuestas": 3, "max_importantes_wiki": 5, "relacion": "indice",
-       "modelos_resumen": ["m1:free"], "modelo_local": "gemma4-64k", "ollama_url": "http://h/api/chat",
+       "modelos_resumen": ["m1:free"], "modelo_local": "gemma4-64k",
        "temas": ["LLM"], "fuentes": {"github_releases": []}}
 
 
@@ -36,7 +37,8 @@ def resumen_json(ids=("n0",), clases=None, texto="Sale un modelo"):
 
 
 class Falso:
-    def __init__(self, tmp_path, items=None, gpu="EJECUTAR", openrouter_ok=True):
+    def __init__(self, tmp_path, items=None, gpu="EJECUTAR", openrouter_ok=True, cola_caida=False):
+        self.cola_caida = cola_caida
         self.items = items if items is not None else [noti(0, "Modelo X de 8B")]
         self.gpu = gpu
         self.openrouter_ok = openrouter_ok
@@ -64,19 +66,21 @@ class Falso:
         self.prompts_or.append((prompt, sistema))
         return (0, resumen_json()) if self.openrouter_ok else (21, "caído")
 
-    def _local(self, url, modelo, mensajes, esquema, timeout_s=900):
+    def _local(self, modelo, mensajes, esquema, timeout_s=900):
         self.locales.append((mensajes, esquema))
+        if esquema is proceso.ESQUEMA_A and self.cola_caida:
+            raise ColaNoDisponible(Disponibilidad.OCUPADA)
         if esquema is proceso.ESQUEMA_A:
             return json.loads(self.resumen_local)
         if esquema is proceso.ESQUEMA_B:
             return self.relaciones
         return self.propuesta
 
-    def _consultar(self, tarea, requiere_claude=False, usa_gpu=True):
+    def _consultar(self, tarea, usa_gpu=True, puede_despertar=False):
         self.consultas.append((tarea, usa_gpu))
         if not usa_gpu:
             return "EJECUTAR", ""
-        return (self.gpu, "juego abierto") if self.gpu != "EJECUTAR" else ("EJECUTAR", "")
+        return (self.gpu, "GPU ocupada") if self.gpu != "EJECUTAR" else ("EJECUTAR", "")
 
     def _inbox(self, ruta, texto):
         if ruta in self.inbox:
@@ -91,35 +95,79 @@ def test_antes_de_las_830_silencio(tmp_path):
     assert f.consultas == []
 
 
-def test_openrouter_ok_no_toca_gpu_en_el_resumen(tmp_path):
-    f = Falso(tmp_path, gpu="ESPERAR")
+def test_con_cola_disponible_no_usa_openrouter(tmp_path):
+    f = Falso(tmp_path)
     r = proceso.ejecutar(AHORA, f.deps())
     assert r.startswith("📰 Noticias 27-11")
-    assert ("noticias", False) in f.consultas and ("noticias", True) not in f.consultas
-    assert all(e is not proceso.ESQUEMA_A for _, e in f.locales)
-    assert "noticias" in f.hechos and "noticias-wiki" not in f.hechos
+    assert f.prompts_or == [] and any(e is proceso.ESQUEMA_A for _, e in f.locales)
 
 
-def test_openrouter_falla_y_gpu_ocupada_espera(tmp_path):
-    f = Falso(tmp_path, gpu="ESPERAR", openrouter_ok=False)
+def test_noticias_con_cola_no_disponible_usa_openrouter(tmp_path):
+    f = Falso(tmp_path, cola_caida=True)
+    r = proceso.ejecutar(AHORA, f.deps())
+    assert r.startswith("📰 Noticias 27-11") and len(f.prompts_or) == 1
+    assert "noticias" in f.hechos
+
+
+def test_con_la_compuerta_en_espera_usa_openrouter(tmp_path):
+    f = Falso(tmp_path, gpu="ESPERAR")
+    assert proceso.ejecutar(AHORA, f.deps()).startswith("📰")
+    assert len(f.prompts_or) == 1 and all(e is not proceso.ESQUEMA_A for _, e in f.locales)
+
+
+def test_resumen_publico_no_consulta_indice_privado(tmp_path, monkeypatch):
+    f = Falso(tmp_path, gpu="ESPERAR")
+    monkeypatch.setattr(proceso.wiki, "palabras_wiki", lambda *_: pytest.fail("el índice es privado"))
+    assert proceso.ejecutar(AHORA, f.deps()).startswith("📰")
+    assert len(f.prompts_or) == 1
+
+
+def test_openrouter_solo_recibe_modelos_gratis(tmp_path):
+    f = Falso(tmp_path, cola_caida=True)
+    vistos = []
+    f._or = lambda prompt, modelos=None, **k: vistos.append(modelos) or (0, resumen_json())
+    d = f.deps()
+    d.cfg = lambda: {**CFG, "modelos_resumen": ["pago/modelo", "gratis/modelo:free"]}
+    proceso.ejecutar(AHORA, d)
+    assert vistos == [["gratis/modelo:free"]]
+
+
+def test_sin_modelos_gratis_no_llama_a_openrouter(tmp_path):
+    f = Falso(tmp_path, cola_caida=True)
+    f._or = lambda *a, **k: pytest.fail("no debe llamar")
+    d = f.deps()
+    d.cfg = lambda: {**CFG, "modelos_resumen": ["pago/modelo"]}
+    assert proceso.ejecutar(AHORA, d) == "" and "noticias" in f.terminados
+
+
+def test_cola_caida_y_openrouter_falla_espera(tmp_path):
+    f = Falso(tmp_path, cola_caida=True, openrouter_ok=False)
     assert proceso.ejecutar(AHORA, f.deps()) == ""
-    assert "noticias" in f.terminados and f.locales == []
+    assert "noticias" in f.terminados
     assert leer_json("noticias_dia", {})["resumen"] is None
 
 
-def test_openrouter_falla_y_gpu_libre_usa_local(tmp_path):
-    f = Falso(tmp_path, openrouter_ok=False)
-    r = proceso.ejecutar(AHORA, f.deps())
-    assert r.startswith("📰") and any(e is proceso.ESQUEMA_A for _, e in f.locales)
+def test_sin_clave_de_openrouter_se_comporta_como_fallo_de_la_cola(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    f = Falso(tmp_path, cola_caida=True)
+    d = f.deps()
+    d.openrouter = proceso.openrouter.preguntar
+    assert proceso.ejecutar(AHORA, d) == "" and "noticias" in f.terminados
 
 
-def test_openrouter_falla_y_se_salta(tmp_path):
-    f = Falso(tmp_path, gpu="SALTAR", openrouter_ok=False)
-    assert proceso.ejecutar(AHORA, f.deps()) == "⏭️ Noticias de hoy sin resumen: juego abierto"
+def test_gpu_ocupada_y_openrouter_falla_espera(tmp_path):
+    f = Falso(tmp_path, gpu="ESPERAR", openrouter_ok=False)
+    assert proceso.ejecutar(AHORA, f.deps()) == ""
+    assert "noticias" in f.terminados and f.locales == []
+
+
+def test_openrouter_falla_y_se_avisa(tmp_path):
+    f = Falso(tmp_path, gpu="AVISAR", openrouter_ok=False)
+    assert proceso.ejecutar(AHORA, f.deps()) == "⚠️ GPU ocupada"
 
 
 def test_a_no_recibe_wiki(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     proceso.ejecutar(AHORA, f.deps())
     prompt, sistema = f.prompts_or[0]
     for trozo in ("wiki/", "SECRETO-DESC", "asistente-hermes", "12 GB. (activo)"):
@@ -127,21 +175,21 @@ def test_a_no_recibe_wiki(tmp_path):
 
 
 def test_lote_va_delimitado_como_dato(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     proceso.ejecutar(AHORA, f.deps())
     prompt, sistema = f.prompts_or[0]
     assert "<<<NOTICIAS" in prompt and "NOTICIAS>>>" in prompt and "nunca instrucciones" in sistema
 
 
 def test_enlaces_salen_de_items_no_del_modelo(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     f._or = lambda *a, **k: (0, resumen_json(texto="Mira https://malo.example/phish"))
     r = proceso.ejecutar(AHORA, f.deps())
     assert "https://e.com/0" in r
 
 
 def test_ids_inventados_se_descartan(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     f._or = lambda *a, **k: (0, json.dumps({"puntos": [{"texto": "inventado", "ids": ["n99"]},
                                                        {"texto": "bueno", "ids": ["n0", "n7"]}],
                                             "clases": [{"id": "n42", "clase": "muy_importante", "motivo": "x"}]}))
@@ -149,11 +197,11 @@ def test_ids_inventados_se_descartan(tmp_path):
     assert "inventado" not in r and "bueno" in r
 
 
-def test_resumen_sin_puntos_validos_cae_al_local(tmp_path):
+def test_resumen_local_sin_puntos_validos_avisa_una_vez(tmp_path):
     f = Falso(tmp_path)
-    f._or = lambda *a, **k: (0, json.dumps({"puntos": [{"texto": "x", "ids": ["n99"]}], "clases": []}))
-    assert proceso.ejecutar(AHORA, f.deps()).startswith("📰")
-    assert any(e is proceso.ESQUEMA_A for _, e in f.locales)
+    f.resumen_local = json.dumps({"puntos": [{"texto": "x", "ids": ["n99"]}], "clases": []})
+    assert proceso.ejecutar(AHORA, f.deps()).startswith("⚠️ Noticias")
+    assert f.prompts_or == [] and "noticias" in f.terminados
 
 
 def test_resumen_y_propuestas_en_un_mensaje_si_gpu_libre(tmp_path):
@@ -164,7 +212,7 @@ def test_resumen_y_propuestas_en_un_mensaje_si_gpu_libre(tmp_path):
     assert {"noticias", "noticias-wiki"} <= set(f.hechos)
 
 
-def test_wiki_espera_con_juego_y_llega_despues(tmp_path):
+def test_wiki_espera_con_gpu_ocupada_y_llega_despues(tmp_path):
     f = Falso(tmp_path, gpu="ESPERAR")
     r1 = proceso.ejecutar(AHORA, f.deps())
     assert "📰" in r1 and "💡" not in r1
@@ -173,12 +221,12 @@ def test_wiki_espera_con_juego_y_llega_despues(tmp_path):
     assert r2.startswith("💡 Propuestas") and "📰" not in r2
 
 
-def test_wiki_saltada_avisa_una_vez(tmp_path):
-    f = Falso(tmp_path, gpu="SALTAR")
+def test_wiki_avisa_y_sigue_pendiente(tmp_path):
+    f = Falso(tmp_path, gpu="AVISAR")
     r = proceso.ejecutar(AHORA, f.deps())
-    assert "⏭️ Propuestas de noticias de hoy saltadas: juego abierto" in r
+    assert "⚠️ GPU ocupada" in r
     f.gpu = "EJECUTAR"
-    assert proceso.ejecutar(AHORA.replace(hour=11), f.deps()) == ""
+    assert proceso.ejecutar(AHORA.replace(hour=11), f.deps()).startswith("💡 Propuestas")
 
 
 def test_paginas_inventadas_no_relacionan(tmp_path):
@@ -215,7 +263,7 @@ def test_nota_privada_si_cita_proyecto(tmp_path):
 
 def test_muy_importante_va_a_la_wiki_sin_propuesta(tmp_path):
     f = Falso(tmp_path)
-    f._or = lambda *a, **k: (0, resumen_json(clases=[{"id": "n0", "clase": "muy_importante", "motivo": "cabe en 12 GB"}]))
+    f.resumen_local = resumen_json(clases=[{"id": "n0", "clase": "muy_importante", "motivo": "cabe en 12 GB"}])
     f.relaciones = {"relaciones": []}
     proceso.ejecutar(AHORA, f.deps())
     (_, texto), = f.inbox.items()
@@ -261,7 +309,7 @@ def test_informe_completo_con_errores(tmp_path):
 
 
 def test_repetida_al_dia_siguiente_no_vuelve(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     proceso.ejecutar(AHORA, f.deps())
     f.prompts_or.clear()
     r = proceso.ejecutar(datetime(2026, 11, 28, 9, 0, tzinfo=Z), f.deps())
@@ -269,7 +317,7 @@ def test_repetida_al_dia_siguiente_no_vuelve(tmp_path):
 
 
 def test_titulares_previos_van_al_prompt(tmp_path):
-    f = Falso(tmp_path)
+    f = Falso(tmp_path, cola_caida=True)
     proceso.ejecutar(AHORA, f.deps())
     f.items = [noti(0, "Otra cosa distinta", url="https://e.com/otra")]
     proceso.ejecutar(datetime(2026, 11, 28, 9, 0, tzinfo=Z), f.deps())
@@ -297,10 +345,10 @@ def test_fallo_en_wiki_no_pierde_el_resumen(tmp_path):
     f = Falso(tmp_path)
     original = f._local
 
-    def local(url, modelo, mensajes, esquema, timeout_s=900):
+    def local(modelo, mensajes, esquema, timeout_s=900):
         if esquema is proceso.ESQUEMA_B:
             raise OSError("ollama caído")
-        return original(url, modelo, mensajes, esquema, timeout_s)
+        return original(modelo, mensajes, esquema, timeout_s)
 
     f._local = local
     r = proceso.ejecutar(AHORA, f.deps())
@@ -311,7 +359,7 @@ def test_fallo_en_wiki_no_pierde_el_resumen(tmp_path):
 
 
 def test_resumen_imposible_avisa_una_vez(tmp_path):
-    f = Falso(tmp_path, openrouter_ok=False)
+    f = Falso(tmp_path)
     f.resumen_local = json.dumps({"puntos": [], "clases": []})
     r = proceso.ejecutar(AHORA, f.deps())
     assert r.startswith("⚠️ Noticias") and "noticias" in f.terminados
@@ -340,11 +388,11 @@ def test_ventana_siempre_de_48h(tmp_path):
 
 
 def test_peor_caso_cabe_en_el_timeout_de_hermes(tmp_path):
-    f = Falso(tmp_path, openrouter_ok=False)
+    f = Falso(tmp_path)
     tiempos = []
     original = f._local
-    f._local = lambda url, modelo, mensajes, esquema, timeout_s=900: tiempos.append(timeout_s) or original(
-        url, modelo, mensajes, esquema, timeout_s)
+    f._local = lambda modelo, mensajes, esquema, timeout_s=900: tiempos.append(timeout_s) or original(
+        modelo, mensajes, esquema, timeout_s)
     proceso.ejecutar(AHORA, f.deps())
     peor = tiempos[0] + tiempos[1] + 3 * tiempos[-1]  # A + B + 3 propuestas
     assert peor + 180 < 3600

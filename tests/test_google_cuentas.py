@@ -1,3 +1,5 @@
+import stat
+
 import pytest
 
 from asistente.google import cuentas
@@ -48,15 +50,19 @@ def test_config_correo_tiene_lista_blanca():
     assert set(cfg["cuentas"]) == set(cuentas.CUENTAS)
 
 
-def test_asegurar_permisos_llama_a_icacls_y_falla_si_no_puede(tmp_path, monkeypatch):
-    llamadas = []
-    def run(cmd, **kw):
-        llamadas.append(cmd)
-        from types import SimpleNamespace
-        return SimpleNamespace(returncode=0 if len(llamadas) == 1 else 5, stdout="", stderr="denegado")
-    monkeypatch.setattr(cuentas.subprocess, "run", run)
-    monkeypatch.setattr(cuentas.os, "name", "nt")
-    cuentas.asegurar_permisos(tmp_path)
-    assert llamadas[0][0] == "icacls" and "/inheritance:r" in llamadas[0]
-    with pytest.raises(OSError):
-        cuentas.asegurar_permisos(tmp_path)
+def test_guardar_token_con_permisos_600_y_carpeta_700(tmp_path):
+    ruta = tmp_path / "google" / "token_seria.json"
+    cuentas.guardar_token(ruta, '{"token": "a"}')
+    assert ruta.read_text(encoding="utf-8") == '{"token": "a"}'
+    assert stat.S_IMODE(ruta.stat().st_mode) == 0o600
+    assert stat.S_IMODE(ruta.parent.stat().st_mode) == 0o700
+    assert list(ruta.parent.glob("*.tmp")) == []
+
+
+def test_guardar_token_conserva_600_al_reescribir(tmp_path):
+    ruta = tmp_path / "token_seria.json"
+    ruta.write_text("viejo", encoding="utf-8")
+    ruta.chmod(0o644)
+    cuentas.guardar_token(ruta, "nuevo")
+    assert ruta.read_text(encoding="utf-8") == "nuevo"
+    assert stat.S_IMODE(ruta.stat().st_mode) == 0o600

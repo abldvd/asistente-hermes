@@ -21,7 +21,6 @@
 - os.replace WinError 5 when target open — retry + cleanup tmp (estado.py)
 - --hecho after midnight marks the new day (compuerta) — fix in plan 3
 - EJECUTAR leaves no "running" mark → duplicate runs on long tasks — fix in plan 3
-- SALTAR notice lost when the wait passes the window end
 - game hook timeout 20 s vs inner timeouts (now 8+8+3 s)
 - watcher unloads a model the user forced with "!" → cold reload per turn
 - confirm whether cron turns fire pre_llm_call (game hook could block them)

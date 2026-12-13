@@ -1,6 +1,6 @@
 # Política de privacidad — Asistente Hermes
 
-Última actualización: 17 de noviembre de 2026.
+Última actualización: 7 de diciembre de 2026.
 
 Asistente Hermes es una aplicación de **uso personal**: la usa únicamente su propietario, con sus propias cuentas de Google. No se ofrece al público ni tiene otros usuarios.
 
@@ -13,9 +13,10 @@ Con la autorización OAuth del propietario, la aplicación accede a:
 
 ## Cómo se usan
 
-- Los datos se procesan **solo en el ordenador del propietario**, con un modelo de lenguaje local. El contenido de correos y eventos no se envía a servicios de inteligencia artificial en la nube.
+- Los datos se procesan **solo en las máquinas de casa del propietario**: un servidor, donde corre el asistente, y un PC con GPU, donde corren los modelos de lenguaje locales. El contenido de correos y eventos no se envía a servicios de inteligencia artificial en la nube.
+- OpenRouter solo se usa, con permiso expreso del propietario para cada mensaje, para tareas sin datos privados: nunca recibe correo, calendario ni archivos personales.
 - Los resultados (resúmenes y sugerencias de eventos) se envían solo al propietario, por un bot privado de Telegram restringido a su cuenta.
-- Los tokens de acceso se guardan solo en el ordenador del propietario, fuera del repositorio, y nunca se publican.
+- Los tokens de acceso se guardan cifrados en el servidor, fuera del repositorio, y nunca se publican.
 
 ## Lo que no se hace
 

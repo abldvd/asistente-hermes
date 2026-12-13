@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -62,7 +61,7 @@ def _credenciales(cuenta: str):
             if not creds.refresh_token:
                 raise CuentaNoAutorizada(aviso)
             creds.refresh(Request())
-            ruta.write_text(creds.to_json(), encoding="utf-8")
+            guardar_token(ruta, creds.to_json())
     except (RefreshError, ValueError) as e:
         raise CuentaNoAutorizada(f"{aviso} (token caducado o revocado: {type(e).__name__})") from e
     return creds
@@ -76,20 +75,15 @@ def servicio(cuenta: str, api: str):
     return build(api, _APIS[api], credentials=_credenciales(cuenta), cache_discovery=False)
 
 
-def asegurar_permisos(carpeta: Path) -> None:
-    """En Windows, deja la carpeta solo para el usuario actual y SYSTEM (sin herencia).
-
-    Los archivos creados después heredan esos permisos. Falla si icacls no lo consigue.
-    """
-    if os.name != "nt":
-        os.chmod(carpeta, 0o700)
-        return
-    usuario = os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")
-    r = subprocess.run(["icacls", str(carpeta), "/inheritance:r", "/grant:r",
-                        f"{usuario}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/Q"],
-                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if r.returncode != 0:
-        raise OSError(f"no se pudieron restringir los permisos de {carpeta}: {(r.stderr or r.stdout).strip()}")
+def guardar_token(ruta: Path, contenido: str) -> None:
+    """Escribe el token con permisos 600 en una carpeta 700; el reemplazo es atómico."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(ruta.parent, 0o700)
+    tmp = ruta.with_name(f"{ruta.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(contenido)
+    os.replace(tmp, ruta)
 
 
 def _correo_de(creds) -> str:
@@ -122,10 +116,7 @@ def autorizar(cuenta: str) -> str:
                     raise ValueError(f"esa cuenta ya está autorizada como '{otra}'; usa la otra cuenta")
             except CuentaNoAutorizada:
                 pass
-    ruta = ruta_token(cuenta)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    asegurar_permisos(ruta.parent.parent if ruta.parent.name == "google" else ruta.parent)
-    ruta.write_text(creds.to_json(), encoding="utf-8")
+    guardar_token(ruta_token(cuenta), creds.to_json())
     return _enmascarar(correo)
 
 

@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import json
 import sys
-import urllib.request
 from datetime import datetime
 from typing import Callable
 
+from asistente import cola
 from asistente.compuerta import consultar, terminar
 from asistente.correo_diario import TAREA, cerrar_lote, formatear_lote, recolectar_todo
 from asistente.estado import escribir_json, leer_json
@@ -23,7 +23,6 @@ from asistente.google.cuentas import cargar_correo_cfg, servicio
 from asistente.google.gmail import ZONA, Denegado, etiquetar
 from asistente.sugerencias import agregar
 
-OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODELO = "gemma4-64k"
 _MAX_RESUMEN = 3500
 
@@ -43,8 +42,8 @@ ESQUEMA = {
 }
 
 
-def _compuerta() -> tuple[str, str]:
-    return consultar(TAREA)
+def _compuerta(puede_despertar: bool = False) -> tuple[str, str]:
+    return consultar(TAREA, puede_despertar=puede_despertar)
 
 
 def _instrucciones(cfg: dict, ahora: datetime) -> str:
@@ -61,12 +60,9 @@ def _instrucciones(cfg: dict, ahora: datetime) -> str:
         "YYYY-MM-DDTHH:MM (hora de Canarias), la cuenta y el id del correo de origen (origen_id).")
 
 
-def llamar_ollama(mensajes: list[dict]) -> str:
-    cuerpo = json.dumps({"model": MODELO, "messages": mensajes, "stream": False, "format": ESQUEMA,
-                         "options": {"temperature": 0.2}}).encode()
-    req = urllib.request.Request(OLLAMA, data=cuerpo, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=1200) as r:
-        return json.load(r)["message"]["content"]
+def llamar_cola(mensajes: list[dict]) -> str:
+    return cola.peticion("/api/chat", {"model": MODELO, "messages": mensajes, "stream": False, "format": ESQUEMA,
+                                       "options": {"temperature": 0.2}}, timeout_s=1200)["message"]["content"]
 
 
 def _aplicar_etiquetas(propuestas: list, lotes: list[dict], cfg: dict) -> None:
@@ -103,16 +99,29 @@ def _aviso_fallo(motivo: str, ahora: datetime) -> str:
     return f"No pude resumir el correo ({motivo}). Lo reintento en la próxima media hora."
 
 
-def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_ollama) -> str:
-    decision, motivos = _compuerta()
-    if decision == "SALTAR":
-        return f"Hoy no se ha podido procesar el correo ({motivos})."
+def _hay_correo(lotes: list[dict]) -> bool:
+    return any(l.get("correos") or "error" in l for l in lotes)
+
+
+def ejecutar(ahora: datetime, modelo: Callable[[list[dict]], str] = llamar_cola) -> str:
+    decision, motivos = _compuerta(False)
+    lotes = None
+    if decision == "ESPERAR":
+        # Por qué: el PC solo se enciende si hay correo que procesar; este cron corre cada media hora.
+        lotes, _ = recolectar_todo(ahora)
+        if not _hay_correo(lotes):
+            cerrar_lote()
+            return ""
+        decision, motivos = _compuerta(True)
+    if decision == "AVISAR":
+        return motivos
     if decision != "EJECUTAR":
         return ""
-    lotes, _ = recolectar_todo(ahora)
-    if not any(l.get("correos") or "error" in l for l in lotes):
-        cerrar_lote()
-        return ""
+    if lotes is None:
+        lotes, _ = recolectar_todo(ahora)
+        if not _hay_correo(lotes):
+            cerrar_lote()
+            return ""
     cfg = cargar_correo_cfg()
     mensajes = [{"role": "system", "content": _instrucciones(cfg, ahora)},
                 {"role": "user", "content": formatear_lote(lotes)}]

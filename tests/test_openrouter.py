@@ -27,6 +27,7 @@ def test_pregunta_devuelve_el_texto_y_usa_el_modelo_configurado(monkeypatch, cla
     monkeypatch.setattr(openrouter.urllib.request, "urlopen", urlopen)
     assert openrouter.preguntar("2+2", modelos=["m1"]) == (0, "4")
     assert enviados[0]["model"] == "m1" and enviados[0]["messages"][-1]["content"] == "2+2"
+    assert enviados[0]["provider"] == {"zdr": True, "data_collection": "deny"}
 
 
 def test_si_el_primero_falla_prueba_el_siguiente(monkeypatch, clave):
@@ -53,6 +54,13 @@ def test_no_envia_secretos(monkeypatch, clave):
     monkeypatch.setattr(openrouter, "contiene_secreto", lambda p: True)
     monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no debe llamar"))
     assert openrouter.preguntar("x", modelos=["m1"])[0] == 20
+
+
+def test_la_clave_solo_sale_del_entorno(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-env")
+    assert openrouter._clave() == "sk-env"
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert openrouter._clave() is None
 
 
 def test_sin_clave(monkeypatch):

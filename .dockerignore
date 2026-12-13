@@ -1,0 +1,14 @@
+.git/
+.superpowers/
+.venv/
+.pytest_cache/
+__pycache__/
+secretos/
+estado/
+tests/
+docs/
+evaluacion/
+ollama/
+*.key
+.env
+*.pem

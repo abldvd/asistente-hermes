@@ -8,11 +8,10 @@
  "max_importantes_wiki": 5,
  "relacion": "indice",
  "modelos_resumen": [
-  "google/gemma-4-31b-it",
-  "google/gemma-4-26b-a4b-it:free"
+  "google/gemma-4-26b-a4b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free"
  ],
  "modelo_local": "gemma4-64k",
- "ollama_url": "http://127.0.0.1:11434/api/chat",
  "temas": [
   "Claude Code",
   "Claude",

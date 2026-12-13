@@ -1,164 +1,156 @@
 import json
-from datetime import datetime, timedelta
 
-from asistente import aviso_cola, bazarr, cola_gpu
-from asistente.aviso_cola import avisos, resumen, texto_duracion
+import pytest
 
-
-def P(tipo, motivo="x", cortado=None):
-    return {"evento": "pausa", "tipo": tipo, "motivo": motivo, "t": "2026-11-24T10:00:00",
-            "cortado": cortado or []}
+from asistente import aviso_cola, cola
+from asistente.aviso_cola import avisos, texto_duracion
+from asistente.cola import Disponibilidad as D, Respuesta
+from asistente.estado import leer_json
 
 
-def C(tipo, motivo="y"):
-    return {"evento": "cambio", "tipo": tipo, "motivo": motivo, "t": "2026-11-24T10:10:00"}
+@pytest.fixture(autouse=True)
+def entorno(monkeypatch):
+    monkeypatch.setenv("COLA_URL", "https://cola.test:11434")
+    monkeypatch.setenv("COLA_TOKEN", "tok-secreto")
+    monkeypatch.delenv("COLA_CA", raising=False)
 
 
-def R(tipo, dur=85):
-    return {"evento": "reanuda", "tipo": tipo, "motivo": "z", "t": "2026-11-24T11:25:00", "duracion_min": dur}
+def ev(n, tipo, hora="10:00", **datos):
+    return {"n": n, "t": f"2026-12-07T{hora}:00+00:00", "tipo": tipo, **datos}
 
 
-def test_pausa_por_juego_avisa():
-    out = avisos([P("juego", "Juego.exe", ["transcripción de Whisper"])])
-    assert out == ["⏸️ Cola de GPU en pausa: juego abierto (Juego.exe). Cortado: transcripción de Whisper."]
-    assert "nada en curso" in avisos([P("proyecto")])[0]
+def servidor(todos, limite=500):
+    """http falso que responde como el servidor: eventos con n > desde, como mucho 'limite'."""
+    llamadas = []
+
+    def http(metodo, url, cabeceras, cuerpo, timeout_s, contexto):
+        llamadas.append(url)
+        desde = int(url.rsplit("desde=", 1)[1])
+        datos = [e for e in todos if e["n"] > desde][:limite]
+        ultimo = datos[-1]["n"] if datos else min(desde, max((e["n"] for e in todos), default=0))
+        return Respuesta(200, {}, json.dumps({"eventos": datos, "ultimo": ultimo}).encode())
+
+    http.llamadas = llamadas
+    return http
 
 
-def test_pausa_por_ollama_no_avisa():
-    assert avisos([P("ollama")]) == []
+def sin_red(*_a):
+    raise ConnectionRefusedError()
 
 
-def test_reanuda_tras_pausa_ollama_no_avisa():
-    assert avisos([P("ollama"), R("ollama")]) == []
+PAUSA = [ev(1, "pausa_auto", codigo="juego"), ev(2, "corte", codigo="juego", cliente="lingarr"),
+         ev(3, "reanudacion_auto", "11:25")]
 
 
-def test_reanuda_tras_ollama_que_paso_a_juego_avisa():
-    out = avisos([P("ollama"), C("juego", "J.exe"), R("ollama")])
-    assert len(out) == 2 and out[0].startswith("⏸️ Cola de GPU sigue en pausa, ahora por juego abierto (J.exe)")
-    assert out[1].startswith("▶️ Cola de GPU reanudada tras 1 h 25 min. Relanzados Whisper")
+def test_pausa_por_juego_avisa_con_lo_cortado():
+    lineas, pausa = avisos(PAUSA[:2])
+    assert lineas == ["⏸️ Cola de GPU en pausa: juego abierto. Cortado: lingarr."]
+    assert pausa == PAUSA[0]["t"]
+    assert "nada en curso" in avisos([ev(1, "pausa_auto", codigo="uso_externo")])[0][0]
 
 
-def test_cambio_a_proyecto_avisa():
-    assert avisos([C("proyecto", "llama-server.exe")]) == [
-        "⏸️ Cola de GPU sigue en pausa, ahora por proyecto usando la GPU (llama-server.exe)."]
+def test_reanudacion_tras_pausa_avisada():
+    assert avisos(PAUSA)[0][1] == "▶️ Cola de GPU reanudada tras 1 h 25 min."
+    assert avisos(PAUSA)[1] is None
 
 
-def test_resumen_vacio_si_no_paso_nada():
-    assert resumen([], {"hechas": 0, "fallidas": 0}, 0, 4) == ""
+def test_pausas_no_avisables_y_paradas_manuales_no_avisan():
+    caida = [ev(1, "pausa_auto", codigo="deteccion_caida"), ev(2, "reanudacion_auto")]
+    assert avisos(caida) == ([], None)
+    manual = [ev(1, "parada", motivo="x", origen="cli"), ev(2, "reanudacion", origen="cli"),
+              ev(3, "espera_agotada", cliente="c"), ev(4, "error", detalle="d")]
+    assert avisos(manual) == ([], None)
 
 
-def test_resumen_cuenta_pausas_de_ollama():
-    out = resumen([P("ollama"), R("ollama", 6)], {"hechas": 3, "fallidas": 1}, 2, 4)
-    assert out == ("📋 Cola de GPU, últimas 4 h: 2 subtítulos de Whisper, 3 traducciones hechas, "
-                   "1 fallidas; 1 pausas (ollama 1× 6 min).")
+def test_reanudacion_manual_cierra_la_pausa_avisada():
+    lineas, pausa = avisos([ev(1, "pausa_auto", codigo="juego"), ev(2, "reanudacion", "10:06")])
+    assert lineas[1] == "▶️ Cola de GPU reanudada tras 6 min." and pausa is None
 
 
-def test_resumen_con_errores_y_bazarr_caido():
-    ev = [{"evento": "error", "paso": "a", "detalle": "d", "t": "2026-11-24T10:00:00"}] * 2
-    out = resumen(ev, {"hechas": 0, "fallidas": 0}, None, 4)
-    assert "? subtítulos de Whisper" in out and out.endswith("sin pausas; 2 errores.")
+def test_reanudacion_con_errores_posteriores_lo_dice():
+    con = avisos(PAUSA + [ev(4, "error", "11:26", detalle="d")])[0]
+    assert con[1] == "▶️ Cola de GPU reanudada tras 1 h 25 min. (con errores)"
+    antes = avisos([PAUSA[0], ev(2, "error", detalle="d"), PAUSA[2]])[0]
+    assert antes[1] == "▶️ Cola de GPU reanudada tras 1 h 25 min."
+    otra = avisos(PAUSA + [ev(4, "pausa_auto", codigo="ollama"), ev(5, "error")])[0]
+    assert "(con errores)" not in otra[1]
+
+
+def test_pausa_avisada_persiste_entre_ejecuciones():
+    http = servidor(PAUSA[:1])
+    aviso_cola.ejecutar(http)  # primera: silenciosa
+    todos = PAUSA[:1] + [ev(2, "pausa_auto", codigo="juego")]
+    assert aviso_cola.ejecutar(servidor(todos)) == ["⏸️ Cola de GPU en pausa: juego abierto. Cortado: nada en curso."]
+    todos.append(ev(3, "reanudacion_auto", "10:30"))
+    assert aviso_cola.ejecutar(servidor(todos)) == ["▶️ Cola de GPU reanudada tras 30 min."]
 
 
 def test_texto_duracion():
-    assert texto_duracion(85) == "1 h 25 min"
-    assert texto_duracion(6) == "6 min"
-    assert texto_duracion(120) == "2 h"
+    assert texto_duracion(85) == "1 h 25 min" and texto_duracion(6) == "6 min" and texto_duracion(120) == "2 h"
 
 
-def _cfg(monkeypatch, tmp_path):
-    monkeypatch.setattr(aviso_cola, "cargar_config", lambda: {"cola_gpu": {
-        "resumen_h": 4, "whisper_dir": str(tmp_path / "w")}})
+def test_guarda_ultimo_n():
+    http = servidor([ev(1, "error"), ev(2, "error")])
+    aviso_cola.ejecutar(http)
+    assert leer_json("aviso_cola", None)["ultimo_n"] == 2
+    aviso_cola.ejecutar(servidor([ev(1, "error"), ev(2, "error"), ev(3, "pausa_auto", codigo="juego")]))
+    assert leer_json("aviso_cola", None)["ultimo_n"] == 3
 
 
-def test_primer_uso_no_avisa_del_pasado(tmp_path, monkeypatch, capsys):
-    _cfg(monkeypatch, tmp_path)
-    cola_gpu.registrar([P("juego", "Viejo.exe")])
-    assert aviso_cola.main() == 0
+def test_no_repite_aviso():
+    aviso_cola.ejecutar(servidor([]))
+    http = servidor(PAUSA[:1])
+    assert len(aviso_cola.ejecutar(http)) == 1
+    assert aviso_cola.ejecutar(http) == []
+    assert http.llamadas[-1].endswith("desde=1")
+
+
+def test_primera_ejecucion_no_avisa_de_lo_antiguo():
+    todos = [ev(n, "pausa_auto", codigo="juego") if n % 2 else ev(n, "reanudacion_auto") for n in range(1, 1202)]
+    http = servidor(todos)
+    assert aviso_cola.ejecutar(http) == []
+    assert leer_json("aviso_cola", None)["ultimo_n"] == 1201
+    assert len(http.llamadas) == 1
+    assert aviso_cola.ejecutar(servidor(todos + [ev(1202, "reanudacion_auto", "11:00")])) == []
+
+
+def test_cola_apagada_silencio():
+    assert cola.disponibilidad(sin_red) is D.APAGADO
+    aviso_cola.ejecutar(servidor([ev(1, "error")]))
+    antes = leer_json("aviso_cola", None)
+    assert aviso_cola.ejecutar(sin_red) == []
+    assert leer_json("aviso_cola", None) == antes
+
+
+def test_error_http_silencio_sin_tocar_estado():
+    aviso_cola.ejecutar(servidor([ev(1, "error")]))
+    antes = leer_json("aviso_cola", None)
+    http = lambda *a: Respuesta(500, {}, b"")  # noqa: E731
+    assert aviso_cola.ejecutar(http) == []
+    assert leer_json("aviso_cola", None) == antes
+
+
+def test_numeracion_reiniciada_se_adopta_sin_avisar():
+    aviso_cola.ejecutar(servidor([ev(n, "error") for n in range(1, 51)]))
+    reiniciado = [ev(1, "pausa_auto", codigo="juego"), ev(2, "pausa_auto", codigo="juego")]
+    assert aviso_cola.ejecutar(servidor(reiniciado)) == []
+    assert leer_json("aviso_cola", None) == {"ultimo_n": 2, "pausa_desde": None}
+    assert len(aviso_cola.ejecutar(servidor(reiniciado + [ev(3, "pausa_auto", codigo="juego")]))) == 1
+
+
+def test_main_imprime_solo_si_hay_aviso(monkeypatch, capsys):
+    monkeypatch.setattr(aviso_cola, "ejecutar", lambda: [])
+    assert aviso_cola.main() == 0 and capsys.readouterr().out == ""
+    monkeypatch.setattr(aviso_cola, "ejecutar", lambda: ["a", "b"])
+    aviso_cola.main()
+    assert capsys.readouterr().out == "a\nb\n"
+
+
+def test_fallo_propio_se_avisa_una_vez_al_dia(monkeypatch, capsys):
+    def roto():
+        raise ValueError("x")
+    monkeypatch.setattr(aviso_cola, "ejecutar", roto)
+    aviso_cola.main()
+    assert "ValueError" in capsys.readouterr().out
+    aviso_cola.main()
     assert capsys.readouterr().out == ""
-    cur = json.loads((tmp_path / "cola_gpu_aviso.json").read_text(encoding="utf-8"))
-    assert cur["offset"] == (tmp_path / "cola_gpu_eventos.jsonl").stat().st_size
-    cola_gpu.registrar([P("juego", "Nuevo.exe")])
-    aviso_cola.main()
-    assert "Nuevo.exe" in capsys.readouterr().out
-    aviso_cola.main()  # sin eventos nuevos: silencio
-    assert capsys.readouterr().out == ""
-
-
-def test_pausa_avisada_persiste_entre_ejecuciones(tmp_path, monkeypatch, capsys):
-    _cfg(monkeypatch, tmp_path)
-    aviso_cola.main()
-    cola_gpu.registrar([P("ollama"), C("juego")])
-    aviso_cola.main()
-    capsys.readouterr()
-    cola_gpu.registrar([R("ollama")])
-    aviso_cola.main()
-    assert "reanudada" in capsys.readouterr().out
-
-
-def test_resumen_periodico_con_logs_de_dos_meses(tmp_path, monkeypatch):
-    _cfg(monkeypatch, tmp_path)
-    ahora = datetime(2026, 12, 1, 2, 0)
-    desde = datetime(2026, 11, 30, 21, 0)
-    logs = tmp_path / "w" / "logs"
-    logs.mkdir(parents=True)
-    (logs / "subs-202611.log").write_text(
-        "2026-11-30T20:00:00   terminada en 3 min\n"
-        "2026-11-30T22:00:00   terminada en 3 min\n"
-        "2026-11-30T23:00:00   FALLO en 1 min: x\n", encoding="utf-8")
-    (logs / "subs-202612.log").write_text("2026-12-01T01:00:00   terminada en 3 min\n", encoding="utf-8")
-    (tmp_path / "cola_gpu_aviso.json").write_text(json.dumps(
-        {"offset": 0, "ultimo_resumen": desde.isoformat(), "pausa_avisada": False}), encoding="utf-8")
-
-    def sin_url(d):
-        raise RuntimeError("sin url")
-    monkeypatch.setattr(bazarr, "historial_whisper", sin_url)
-    assert aviso_cola.ejecutar(ahora) == [
-        "📋 Cola de GPU, últimas 5 h: ? subtítulos de Whisper, 2 traducciones hechas, 1 fallidas; sin pausas."]
-
-
-def _ev(kind, hora, tipo="juego", dur=0):
-    return {"evento": kind, "tipo": tipo, "motivo": "m", "t": f"2026-11-24T{hora}:00", "duracion_min": dur}
-
-
-NADA = {"hechas": 0, "fallidas": 0}
-
-
-def test_pausa_a_caballo_de_dos_resumenes_cuenta_en_ambos():
-    pausa, reanuda = _ev("pausa", "09:00"), _ev("reanuda", "11:00", dur=120)
-    d = lambda h: datetime(2026, 11, 24, h)  # noqa: E731
-    # Ventana 1 (08-10): la pausa sigue abierta -> hasta 'ahora' (1 h)
-    assert "1 pausas (juego 1× 1 h)" in resumen([pausa], NADA, 0, 2, d(8), d(10))
-    # Ventana 2 (10-14): la reanudación cae dentro; solo cuenta de 10 a 11 (1 h)
-    assert "1 pausas (juego 1× 1 h)" in resumen([pausa, reanuda], NADA, 0, 4, d(10), d(14))
-    # Ventana 3 (11-15): la pausa ya terminó, no cuenta
-    assert resumen([pausa, reanuda], NADA, 0, 4, d(11), d(15)) == ""
-
-
-def test_pausa_en_curso_cuenta_hasta_ahora():
-    d = lambda h, m=0: datetime(2026, 11, 24, h, m)  # noqa: E731
-    out = resumen([_ev("pausa", "12:00", "proyecto")], NADA, 0, 4, d(8), d(13, 25))
-    assert "1 pausas (proyecto 1× 1 h 25 min)" in out
-
-
-def _err(hora):
-    return {"evento": "error", "paso": "whisper", "detalle": "d", "t": f"2026-11-24T{hora}:00.123456"}
-
-
-_BASE_REANUDA = ("▶️ Cola de GPU reanudada tras 1 h 25 min. "
-                 "Relanzados Whisper y las búsquedas pendientes de Bazarr.")
-
-
-def test_reanuda_con_errores_posteriores_lo_dice():
-    out = avisos([P("juego"), R("juego"), _err("11:25")])
-    assert out[1] == _BASE_REANUDA + " (con errores)"
-
-
-def test_reanuda_sin_errores_o_con_errores_ajenos_texto_exacto():
-    assert avisos([P("juego"), R("juego")])[1] == _BASE_REANUDA
-    assert avisos([P("juego"), _err("10:30"), R("juego")])[1] == _BASE_REANUDA  # error anterior
-    out = avisos([P("juego"), R("juego"), {**P("ollama"), "t": "2026-11-24T11:30:00"}, _err("11:31")])
-    assert out[1] == _BASE_REANUDA  # error tras la siguiente pausa
-
-
-def test_pausa_manual_no_avisa():
-    assert avisos([P("manual", "pausa manual")]) == []

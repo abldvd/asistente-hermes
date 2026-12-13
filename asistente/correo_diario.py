@@ -23,7 +23,7 @@ _FILTRO = "-in:spam -in:trash -in:sent -in:drafts"
 
 
 def _compuerta() -> tuple[str, str]:
-    return consultar(TAREA)
+    return consultar(TAREA, puede_despertar=True)
 
 
 def recolectar(cuenta: str, svc, ahora: datetime, cfg: dict) -> dict:
@@ -98,9 +98,8 @@ def recolectar_todo(ahora: datetime) -> tuple[list[dict], dict]:
 def precheck(ahora: datetime | None = None) -> str:
     ahora = ahora or datetime.now(ZONA)
     decision, motivos = _compuerta()
-    if decision == "SALTAR":
-        return _despertar(f"INSTRUCCIÓN: hoy no se ha podido procesar el correo ({motivos}). "
-                          "Avisa al usuario en una sola línea y no hagas nada más.")
+    if decision == "AVISAR":
+        return _despertar(f"INSTRUCCIÓN: {motivos}. Avisa al usuario en una sola línea y no hagas nada más.")
     if decision != "EJECUTAR":
         return _despertar(None)
     lotes, _ = recolectar_todo(ahora)

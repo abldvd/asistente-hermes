@@ -1,9 +1,9 @@
-"""Reserva para cuando Claude no está disponible: una pregunta a un modelo gratis de OpenRouter.
+"""Una pregunta a un modelo gratis de OpenRouter, para cuando la cola de IA del PC no está disponible y el usuario lo pide.
 
 SOLO para tareas sin datos privados (nunca correo, calendario ni archivos personales: lo prohíbe
 SOUL.md). Sin herramientas: es un modelo más capaz que el local para razonar sobre el texto dado.
 
-Códigos de salida: 0 ok, 20 denegado (sin clave o con secreto en el prompt), 21 error.
+Códigos de salida: 0 ok, 20 denegado (sin OPENROUTER_API_KEY en el entorno o con secreto en el prompt), 21 error.
 """
 from __future__ import annotations
 
@@ -17,9 +17,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from asistente.claude_tope import contiene_secreto
-from asistente.estado import RAIZ, cargar_config, estado_dir
-from asistente.llm_json import extraer_json
+from asistente.secretos import contiene_secreto
+from asistente.estado import cargar_config, estado_dir
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 # Barrera en código (además de SOUL.md): nada que parezca correo sale hacia OpenRouter.
@@ -31,17 +30,16 @@ ESPERA_429_S = 20  # los :free se limitan a ratos en origen ("temporarily rate-l
 _POR_DEFECTO = ["nvidia/nemotron-3.5-super-vl:free", "baidu/ernie-5.5-flash-preview:free"]
 
 
+def parece_correo(texto: str) -> bool:
+    return _PARECE_CORREO.search(texto) is not None
+
+
+def modelos_configurados() -> list[str]:
+    return cargar_config().get("openrouter_modelos", _POR_DEFECTO)
+
+
 def _clave() -> str | None:
-    if os.environ.get("OPENROUTER_API_KEY"):
-        return os.environ["OPENROUTER_API_KEY"]
-    try:
-        for linea in (RAIZ / "secretos" / ".env").read_text(encoding="utf-8").splitlines():
-            k, sep, v = linea.partition("=")
-            if sep and k.strip() == "OPENROUTER_API_KEY" and v.strip():
-                return v.strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return None
+    return os.environ.get("OPENROUTER_API_KEY") or None
 
 
 def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
@@ -60,24 +58,30 @@ def _enviar(clave: str, cuerpo: dict, timeout_s: int) -> str:
 
 
 def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 150,
-              sistema: str | None = None, esquema: dict | None = None) -> tuple[int, str]:
+              sistema: str | None = None, esquema: dict | None = None, *,
+              zdr: bool = True, contexto: tuple[tuple[str, str], ...] = ()) -> tuple[int, str]:
     """Pregunta a la cadena de modelos. Con `esquema`, pide JSON y solo acepta una respuesta que lo sea."""
-    texto_total = prompt + "\n" + (sistema or "")
+    texto_total = "\n".join([prompt, sistema or "", *(texto for turno in contexto for texto in turno)])
     if contiene_secreto(texto_total):
         return 20, "el prompt contiene el valor de un secreto (.env); no se envía a OpenRouter"
-    if _PARECE_CORREO.search(texto_total):
+    if parece_correo(texto_total):
         return 20, ("el prompt parece contener datos privados (direcciones o cabeceras de correo); "
                     "no se envía a OpenRouter: hazlo con el modelo local")
     clave = _clave()
     if not clave:
-        return 20, "falta OPENROUTER_API_KEY en secretos\\.env"
+        return 20, "falta OPENROUTER_API_KEY en el entorno"
     if modelos is None:
-        modelos = cargar_config().get("openrouter_modelos", _POR_DEFECTO)
+        modelos = modelos_configurados()
+    proveedor = {"data_collection": "deny"}
+    if zdr:
+        proveedor["zdr"] = True
     errores = []
+    mensajes = [{"role": "system", "content": sistema or "Responde en español, de forma directa."}]
+    for pregunta, respuesta in contexto:
+        mensajes.extend(({"role": "user", "content": pregunta}, {"role": "assistant", "content": respuesta}))
+    mensajes.append({"role": "user", "content": prompt})
     for modelo in modelos:
-        cuerpo = {"model": modelo, "messages": [
-            {"role": "system", "content": sistema or "Responde en español, de forma directa."},
-            {"role": "user", "content": prompt}]}
+        cuerpo = {"model": modelo, "provider": proveedor, "messages": mensajes}
         if esquema is not None:
             cuerpo["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "respuesta", "strict": True, "schema": esquema}}
@@ -93,6 +97,8 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
                 errores.append(f"{modelo}: respuesta vacía")
                 continue
             if esquema is not None:
+                from asistente.llm_json import extraer_json
+
                 extraer_json(texto)  # ValueError si no es JSON: se prueba el siguiente modelo
             return 0, texto
         except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
@@ -103,7 +109,7 @@ def preguntar(prompt: str, modelos: list[str] | None = None, timeout_s: int = 15
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(prog="asistente.openrouter", allow_abbrev=False)
-    p.add_argument("--prompt-file", required=True, help="archivo dentro de estado\\openrouter")
+    p.add_argument("--prompt-file", required=True, help="archivo dentro de estado/openrouter")
     a = p.parse_args(argv)
     permitido = (estado_dir() / "openrouter").resolve()
     ruta = Path(a.prompt_file).resolve()

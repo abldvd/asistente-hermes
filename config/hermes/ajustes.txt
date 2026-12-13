@@ -1,19 +1,23 @@
-# clave valor  — se aplican con `hermes config set` (una por línea; # = comentario)
+# clave valor  — scripts/aplicar.sh las aplica con `hermes config set` (una por línea; # = comentario)
+# ${COLA_URL}, ${COLA_CA}, ${COLA_TOKEN} y ${ASISTENTE_DIR} se sustituyen por el entorno; una línea con una variable
+# vacía se omite (COLA_URL es obligatoria). Los hooks de esta lista se añaden también a la lista de permitidos.
 model.provider custom
-model.base_url http://127.0.0.1:11434/v1
+model.base_url ${COLA_URL}/v1
+model.api_key ${COLA_TOKEN}
+# Por qué: la CA privada de la cola va por proveedor (docs/spike-contenedor.md); se casa por la URL de model.base_url
+providers.cola.base_url ${COLA_URL}/v1
+providers.cola.ssl_ca_cert ${COLA_CA}
+# Por qué: hook_disponibilidad compara el modelo en uso con este valor
 model.default gemma4-64k
 model.context_length 64000
 auth.adopt_external_logins false
 telemetry.shared_metrics.enabled false
 telemetry.shared_metrics.send false
-# Subagentes en Claude por la suscripción (plugin claude-subscription-directsdk), con tope por hook
-delegation.provider claude-subscription-directsdk-experimental
-delegation.model sonnet
-delegation.max_iterations 20
-hooks.pre_tool_call [{"matcher":"^delegate_task$","command":"E:/asistente-hermes/scripts/hook_tope_delegacion.py","timeout":30,"fail_closed":true},{"command":"E:/asistente-hermes/scripts/hook_confirmacion.cmd","timeout":20,"fail_closed":true}]
+HERMES_TIMEZONE Atlantic/Canary
+agent.disabled_toolsets ["code_execution"]
 # Claude solo por las vías con tope: sin la skill integrada que llama a `claude` directamente
 skills.disabled ["claude-code","google-workspace"]
-HERMES_TIMEZONE Atlantic/Canary
-hooks.pre_llm_call [{"command":"E:/asistente-hermes/scripts/hook_aviso_juego.py","timeout":20}]
-agent.disabled_toolsets ["code_execution"]
-hooks.post_approval_response [{"command":"E:/asistente-hermes/scripts/hook_aprobacion.py","timeout":20}]
+hooks.pre_tool_call [{"command":"python3 ${ASISTENTE_DIR}/scripts/hook_confirmacion.py","timeout":20,"fail_closed":true}]
+hooks.post_approval_response [{"command":"python3 ${ASISTENTE_DIR}/scripts/hook_aprobacion.py","timeout":20}]
+# Por qué: el timeout es HOOK_TIMEOUT_S de asistente/hook_disponibilidad.py (tests/test_aplicar.py lo comprueba)
+hooks.pre_llm_call [{"command":"python3 ${ASISTENTE_DIR}/scripts/hook_disponibilidad.py","timeout":90}]

@@ -67,20 +67,13 @@ def test_antes_de_desde_silencio(cfg, monkeypatch):
 
 
 def test_ejecutar_espera_silencio(cfg, monkeypatch):
-    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("ESPERAR", "juego abierto"))
+    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("ESPERAR", "GPU ocupada"))
     assert empleo.ejecutar(AHORA, lanzar=lambda *a: pytest.fail("no debe lanzar")) == ""
 
 
-def test_ejecutar_saltar_avisa(cfg, monkeypatch):
-    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("SALTAR", "juego abierto"))
-    assert empleo.ejecutar(AHORA) == "⏭️ Job Hunter de hoy saltado: juego abierto"
-
-
-def test_ejecutar_pide_cuota_de_claude(cfg, monkeypatch):
-    vistos = []
-    monkeypatch.setattr(empleo, "consultar", lambda t, **k: vistos.append((t, k)) or ("HECHO", ""))
-    empleo.ejecutar(AHORA)
-    assert vistos == [("empleo", {"requiere_claude": True})]
+def test_ejecutar_avisar_avisa(cfg, monkeypatch):
+    monkeypatch.setattr(empleo, "consultar", lambda *a, **k: ("AVISAR", "Llevo 24 h sin poder hacer empleo: GPU ocupada"))
+    assert empleo.ejecutar(AHORA) == "⚠️ Llevo 24 h sin poder hacer empleo: GPU ocupada"
 
 
 def test_ejecutar_lanza_y_marca_hecho(cfg, monkeypatch, tmp_path):
@@ -108,10 +101,8 @@ def test_ejecutar_fallo_informa_log(cfg, monkeypatch):
 
 def test_excepcion_borra_marca_y_avisa(cfg, monkeypatch):
     from asistente import compuerta
-    monkeypatch.setattr(compuerta, "cargar_config",
-                        lambda: {"juegos": [], "umbral_gpu": 50, "retraso_max_h": 4})
-    monkeypatch.setattr(compuerta, "_hay_juego_ahora", lambda cfg: False)
-    monkeypatch.setattr(compuerta, "_cuota_ok", lambda cfg: (True, ""))
+    monkeypatch.setattr(compuerta, "cargar_config", lambda: {"aviso_h": 24})
+    monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: compuerta.Disponibilidad.LIBRE)
 
     def lanzar(*a):
         raise OSError("sin disco")
