@@ -83,15 +83,18 @@ def _terminado(pod: dict) -> dict | None:
     return None
 
 
-def _resultado(nombre: str, ejecutar: Ejecutar) -> tuple[int | None, list[str]]:
-    """Código de salida y líneas del log del último intento terminado; (None, []) si ninguno llegó a terminar."""
+def _ultimo_intento(nombre: str, ejecutar: Ejecutar) -> tuple[int | None, str | None]:
+    """Código de salida y pod del último intento terminado; (None, None) si ninguno llegó a terminar."""
     pods = _kubectl_json(ejecutar, "-n", _NS, "get", "pods", "-l", f"job-name={nombre}").get("items") or []
     terminados = [(t, pod["metadata"]["name"]) for pod in pods if (t := _terminado(pod))]
     if not terminados:
-        return None, []
+        return None, None
     fin, pod = max(terminados, key=lambda x: x[0].get("finishedAt") or "")
-    log = _kubectl(ejecutar, "-n", _NS, "logs", pod, "-c", "cerebro")
-    return fin.get("exitCode"), [x.strip() for x in log.splitlines()]
+    return fin.get("exitCode"), pod
+
+
+def _log(pod: str, ejecutar: Ejecutar) -> list[str]:
+    return [x.strip() for x in _kubectl(ejecutar, "-n", _NS, "logs", pod, "-c", "cerebro").splitlines()]
 
 
 def _aviso(nombre: str, fin: dict, codigo: int | None, lineas: list[str], estado: dict) -> str:
@@ -132,14 +135,16 @@ def _vigilar(estado: dict, ahora: datetime, ejecutar: Ejecutar) -> str:
     fin = _fin(job)
     if fin is None:
         return ""
-    sin_log = ""
+    codigo, lineas, sin_log = None, [], ""
     try:
-        codigo, lineas = _resultado(nombre, ejecutar)
+        codigo, pod = _ultimo_intento(nombre, ejecutar)
+        if pod:
+            lineas = _log(pod, ejecutar)
     except Fallo as e:
         estado["intentos_log"] = estado.get("intentos_log", 0) + 1
         if estado["intentos_log"] < _INTENTOS_LOG:
             raise
-        codigo, lineas, sin_log = None, [], f"No pude leer su log: {e}"
+        sin_log = f"No pude leer su log: {e}"
     aviso = _aviso(nombre, fin, codigo, lineas, estado)
     if sin_log:
         aviso = f"{aviso or f'El ciclo de second-brain ({nombre}) terminó bien.'}\n{sin_log}"

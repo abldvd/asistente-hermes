@@ -240,7 +240,7 @@ def test_con_reintentos_se_lee_el_ultimo_intento(cluster):
     assert "sin conexión" in ciclo_cerebro.paso(AHORA.replace(hour=5), cluster)
 
 
-@pytest.mark.parametrize("codigo, resultado", [(0, "terminó bien"), (1, "ha fallado")])
+@pytest.mark.parametrize("codigo, resultado", [(0, "terminó bien"), (1, "ha fallado (cerebro-hermes-20261227, código 1)")])
 def test_un_log_ilegible_no_atasca_el_ciclo(cluster, codigo, resultado):
     nombre = lanzado(cluster)
     cluster.terminar(nombre, codigo, "")
