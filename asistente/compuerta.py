@@ -1,6 +1,6 @@
 """Compuerta de tareas programadas.
 
-Cada cron de Hermes se ejecuta cada 30 min dentro de una ventana y consulta esta compuerta, que decide
+Los crons de las tareas programadas consultan esta compuerta, que decide
 según la disponibilidad de la cola de IA si la tarea corre ahora, espera o avisa (tras aviso_h horas de
 espera, una sola vez; nunca se salta) o ya se hizo hoy. Solo las tareas autorizadas pueden encender
 el PC en su primera franja diaria.
