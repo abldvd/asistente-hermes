@@ -19,14 +19,14 @@ _NS = "second-brain"
 _CRONJOB = "cerebro"
 _TAREA = "cerebro"
 _ESTADO = "ciclo_cerebro"
-_INICIO = time(4, 15)
+_INICIO = time(*compuerta._HORAS_ENCENDIDO[_TAREA])
 _MAX_DETALLE = 8
 # En orden de importancia: con muchas fuentes ausentes, el recorte se lleva las últimas
 _DETALLE = ("error:", "fase generativa diferida:", "portadas:", "ingest:", "fuente ausente:")
-_INGESTA_SIN_FALLOS = re.compile(r"cambios pendientes: 0; cola restante: \d+, fallidos: 0, cortados: 0$")
+_INGESTA = re.compile(r"cambios pendientes: (\d+); cola restante: \d+, fallidos: (\d+), cortados: (\d+)$")
 
 
-def _con(lineas: list[str], prefijo: str) -> list[str]:
+def _con_prefijo(lineas: list[str], prefijo: str) -> list[str]:
     return [x for x in lineas if x.startswith(prefijo)]
 
 
@@ -37,16 +37,27 @@ def _es_memoria_o_guia(ausente: str) -> bool:
 
 
 def _faltan_memorias_o_guias(lineas: list[str]) -> bool:
-    return any(map(_es_memoria_o_guia, _con(lineas, "fuente ausente: ")))
+    return any(map(_es_memoria_o_guia, _con_prefijo(lineas, "fuente ausente: ")))
 
 
-def _solo_faltan_memorias_o_guias(lineas: list[str]) -> bool:
+def _ingesta(lineas: list[str]) -> tuple[int, int, int] | None:
+    """(cambios pendientes, fallidos, cortados) del resumen de la ingesta."""
+    for x in _con_prefijo(lineas, "ingest: "):
+        if m := _INGESTA.search(x):
+            return int(m[1]), int(m[2]), int(m[3])
+    return None
+
+
+def _solo_faltan_memorias_o_guias(lineas: list[str], fallos_previos: list[int]) -> bool:
     """La salida 2 no tiene otra causa que las memorias o guías ausentes."""
-    ausentes = _con(lineas, "fuente ausente: ")
+    ausentes = _con_prefijo(lineas, "fuente ausente: ")
+    ingesta = _ingesta(lineas)
+    # Por qué: second-brain solo sale con 2 por fallos nuevos, y el log da los totales acumulados
     return (bool(ausentes) and all(map(_es_memoria_o_guia, ausentes))
             and "portadas: 0 fallidas" in lineas
-            and any(_INGESTA_SIN_FALLOS.search(x) for x in _con(lineas, "ingest: "))
-            and not _con(lineas, "fase generativa diferida:"))
+            and ingesta is not None and ingesta[0] == 0
+            and ingesta[1] <= fallos_previos[0] and ingesta[2] <= fallos_previos[1]
+            and not _con_prefijo(lineas, "fase generativa diferida:"))
 
 
 def _jobs(ejecutar: Ejecutar) -> list[dict]:
@@ -82,16 +93,17 @@ def _resultado(nombre: str, ejecutar: Ejecutar) -> tuple[int | None, list[str]]:
     return None, []
 
 
-def _aviso(nombre: str, fin: dict, codigo: int | None, lineas: list[str], fuentes_vistas: bool) -> str:
+def _aviso(nombre: str, fin: dict, codigo: int | None, lineas: list[str], estado: dict) -> str:
     if fin["type"] == "Complete":
-        diferida = _con(lineas, "fase generativa diferida:")
-        if diferida and _con(lineas, "ingest: fuentes ingeridas: 0,"):
+        diferida = _con_prefijo(lineas, "fase generativa diferida:")
+        if diferida and _con_prefijo(lineas, "ingest: fuentes ingeridas: 0,"):
             return f"El ciclo de second-brain ({nombre}) terminó, pero no ha ingerido nada.\n{diferida[0][:200]}"
         return ""
-    if codigo == 2 and not fuentes_vistas and _solo_faltan_memorias_o_guias(lineas):
+    if (codigo == 2 and not estado.get("fuentes_vistas")
+            and _solo_faltan_memorias_o_guias(lineas, estado.get("fallos", [0, 0]))):
         return ""
     causa = f"código {codigo}" if codigo is not None else fin.get("reason", "sin motivo")
-    detalle = [x[:200] for prefijo in _DETALLE for x in _con(lineas, prefijo)][:_MAX_DETALLE]
+    detalle = [x[:200] for prefijo in _DETALLE for x in _con_prefijo(lineas, prefijo)][:_MAX_DETALLE]
     return "\n".join([f"El ciclo de second-brain ha fallado ({nombre}, {causa}).", *detalle])
 
 
@@ -105,9 +117,11 @@ def _vigilar(estado: dict, ejecutar: Ejecutar) -> str:
     if fin is None:
         return ""
     codigo, lineas = _resultado(nombre, ejecutar)
-    aviso = _aviso(nombre, fin, codigo, lineas, estado.get("fuentes_vistas", False))
+    aviso = _aviso(nombre, fin, codigo, lineas, estado)
+    if ingesta := _ingesta(lineas):
+        estado["fallos"] = list(ingesta[1:])
     # Por qué: la ausencia se calla solo hasta haber visto un ciclo con todas las memorias y guías
-    if _con(lineas, "recolectar:") and not _faltan_memorias_o_guias(lineas):
+    if _con_prefijo(lineas, "recolectar:") and not _faltan_memorias_o_guias(lineas):
         estado["fuentes_vistas"] = True
     del estado["job"]
     return aviso
@@ -120,11 +134,14 @@ def _lanzar(estado: dict, ahora: datetime, ejecutar: Ejecutar) -> str:
     if decision != "EJECUTAR":
         return motivo if decision == "AVISAR" else ""
     try:
-        # Por qué: concurrencyPolicy no ve los Jobs creados a mano y dos ciclos chocan en el cerrojo de la bóveda
-        if any(_del_cronjob(j) and _fin(j) is None for j in _jobs(ejecutar)):
-            return ""
-        nombre = f"cerebro-hermes-{ahora:%Y%m%d-%H%M}"
-        _kubectl(ejecutar, "-n", _NS, "create", "job", f"--from=cronjob/{_CRONJOB}", nombre)
+        # Por qué nombre por día: si create agotó el tiempo pero creó el Job, el paso siguiente lo encuentra
+        nombre = f"cerebro-hermes-{ahora:%Y%m%d}"
+        jobs = _jobs(ejecutar)
+        if all(j["metadata"]["name"] != nombre for j in jobs):
+            # Por qué: concurrencyPolicy no ve los Jobs creados a mano y dos ciclos chocan en el cerrojo de la bóveda
+            if any(_del_cronjob(j) and _fin(j) is None for j in jobs):
+                return ""
+            _kubectl(ejecutar, "-n", _NS, "create", "job", f"--from=cronjob/{_CRONJOB}", nombre)
         estado["job"] = nombre
         compuerta.marcar_hecho(_TAREA, ahora)
         return ""

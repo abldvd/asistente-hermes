@@ -18,6 +18,7 @@ class Cluster:
         self.logs = {}
         self.llamadas = []
         self.error = None
+        self.sin_respuesta_al_crear = False
 
     def __call__(self, args):
         self.llamadas.append(args)
@@ -27,8 +28,12 @@ class Cluster:
             return 1, self.error
         if orden[:2] == ["create", "job"]:
             assert orden[2] == "--from=cronjob/cerebro"
-            self.jobs[orden[3]] = job(orden[3])
-            return 0, f"job.batch/{orden[3]} created"
+            nombre = orden[3]
+            assert nombre not in self.jobs, "AlreadyExists"
+            self.jobs[nombre] = job(nombre)
+            if self.sin_respuesta_al_crear:
+                return 1, "TimeoutExpired"
+            return 0, f"job.batch/{nombre} created"
         if orden[:2] == ["get", "jobs"]:
             return 0, json.dumps({"items": list(self.jobs.values())})
         if orden[:2] == ["get", "pods"]:
@@ -91,8 +96,8 @@ def terminado(cluster, codigo, texto, ahora=AHORA):
 
 
 def test_crea_un_job_al_dia_desde_el_cronjob(cluster):
-    assert lanzado(cluster) == "cerebro-hermes-20261227-0420"
-    cluster.terminar("cerebro-hermes-20261227-0420", 0, log())
+    assert lanzado(cluster) == "cerebro-hermes-20261227"
+    cluster.terminar("cerebro-hermes-20261227", 0, log())
     assert ciclo_cerebro.paso(AHORA.replace(minute=25), cluster) == ""
     assert ciclo_cerebro.paso(AHORA.replace(hour=12), cluster) == ""
     assert len(cluster.creados()) == 1
@@ -149,7 +154,7 @@ def test_mientras_el_job_corre_calla(cluster):
 ])
 def test_un_fallo_se_avisa_una_sola_vez(cluster, codigo, texto, detalle):
     aviso = terminado(cluster, codigo, texto)
-    assert f"El ciclo de second-brain ha fallado (cerebro-hermes-20261227-0420, código {codigo})" in aviso
+    assert f"El ciclo de second-brain ha fallado (cerebro-hermes-20261227, código {codigo})" in aviso
     assert detalle in aviso
     assert ciclo_cerebro.paso(AHORA.replace(hour=6), cluster) == ""
 
@@ -157,6 +162,12 @@ def test_un_fallo_se_avisa_una_sola_vez(cluster, codigo, texto, detalle):
 def test_la_ausencia_de_memorias_y_guias_no_es_fallo_mientras_no_hayan_llegado(cluster):
     assert terminado(cluster, 2, log(ausentes=[MEMORIA, GUIA])) == ""
     assert terminado(cluster, 2, log(ausentes=[MEMORIA]), AHORA.replace(day=28)) == ""
+
+
+def test_los_fallos_de_ingesta_ya_vistos_no_convierten_la_ausencia_en_fallo(cluster):
+    assert "fallidos: 1" in terminado(cluster, 2, log(ausentes=[MEMORIA], fallidos=1))
+    assert terminado(cluster, 2, log(ausentes=[MEMORIA], fallidos=1), AHORA.replace(day=28)) == ""
+    assert "fallidos: 2" in terminado(cluster, 2, log(ausentes=[MEMORIA], fallidos=2), AHORA.replace(day=29))
 
 
 @pytest.mark.parametrize("ausente", [MEMORIA, GUIA, "firstmate: no hay ninguna memoria en /datos/firstmate/captain.md"])
@@ -197,6 +208,15 @@ def test_un_error_de_kubectl_al_lanzar_se_avisa_una_vez_al_dia_y_se_reintenta(cl
     assert "Forbidden" in ciclo_cerebro.paso(AHORA.replace(day=28), cluster)
     cluster.error = None
     lanzado(cluster, AHORA.replace(day=28, hour=9))
+
+
+def test_un_job_creado_sin_respuesta_se_vigila_y_no_se_duplica(cluster):
+    cluster.sin_respuesta_al_crear = True
+    assert "TimeoutExpired" in ciclo_cerebro.paso(AHORA, cluster)
+    assert ciclo_cerebro.paso(AHORA.replace(minute=25), cluster) == ""
+    cluster.terminar("cerebro-hermes-20261227", 1, "error: boom")
+    assert "boom" in ciclo_cerebro.paso(AHORA.replace(hour=5), cluster)
+    assert len(cluster.creados()) == 1
 
 
 def test_un_error_de_kubectl_vigilando_no_pierde_el_job(cluster):
