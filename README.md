@@ -7,6 +7,7 @@ Qué hace:
 - Resume a diario el correo de dos cuentas de Gmail y pone etiquetas ya existentes. **No envía correo**: el código no tiene ninguna función de envío.
 - Propone eventos de calendario a partir de los correos y solo los crea tras confirmación.
 - Ejecuta tareas diarias (búsqueda de empleo, noticias) y responde por Telegram.
+- Lanza y vigila el ciclo diario de second-brain en el clúster.
 - Si la cola de IA no está disponible, pregunta si se enciende el PC, se espera o se responde ese solo mensaje con OpenRouter.
 
 Privacidad: ver [PRIVACY.md](PRIVACY.md).
@@ -69,6 +70,9 @@ Son crons `--no-agent` de Hermes: ejecutan el script y entregan su salida tal cu
 | `correo-diario` | `cron_correo.py` | una vez al día |
 | `empleo` | `cron_empleo.py` | `*/30 8-23 * * *` |
 | `noticias` | `cron_noticias.py` | `*/30 8-23 * * *` |
+| `ciclo-cerebro` | `cron_ciclo_cerebro.py` | `*/5 * * * *` |
+
+`ciclo-cerebro` enciende el PC a las 4:15, crea un Job desde el CronJob `cerebro` del namespace `second-brain`, mira su resultado y avisa si falla o si termina sin ingerir nada por haber diferido la fase generativa. Si el pod de un Job terminado sigue sin poder leerse tras 3 intentos, avisa del resultado sin el log. La salida 2 debida solo a memorias o guías ausentes se calla hasta que haya visto un ciclo con todas presentes. Hermes necesita en ese namespace permiso para leer el CronJob, leer y crear Jobs y leer los pods y sus logs (lo define el repositorio del clúster).
 
 Antes de crearlos, `hermes cron list --all` indica cuáles existen ya.
 

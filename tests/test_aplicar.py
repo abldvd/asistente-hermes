@@ -11,7 +11,7 @@ from asistente.hook_disponibilidad import HOOK_TIMEOUT_S, modelo_local
 
 RAIZ = Path(__file__).resolve().parents[1]
 APLICAR = RAIZ / "scripts" / "aplicar.sh"
-LANZADORES = ["cron_pc", "chat_pendiente", "aviso_cola", "cron_correo", "cron_empleo", "cron_noticias"]
+LANZADORES = ["cron_pc", "chat_pendiente", "aviso_cola", "cron_correo", "cron_empleo", "cron_noticias", "cron_ciclo_cerebro"]
 
 HERMES_FALSO = f"""#!{sys.executable}
 import json, os, sys
