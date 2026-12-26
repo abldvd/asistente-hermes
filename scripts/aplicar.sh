@@ -11,7 +11,7 @@ COLA_URL="${COLA_URL%/}"
 COLA_CA="${COLA_CA:-}"
 COLA_TOKEN="${COLA_TOKEN:-}"
 # Por qué: solo estos lanzadores son crons --no-agent; los copia aquí porque Hermes exige los scripts en HERMES_HOME/scripts
-LANZADORES=(cron_pc chat_pendiente aviso_cola cron_correo cron_empleo cron_noticias)
+LANZADORES=(cron_pc chat_pendiente aviso_cola cron_correo cron_empleo cron_noticias cron_ciclo_cerebro)
 
 if [[ -z "$COLA_URL" ]]; then
     echo "aplicar.sh: falta COLA_URL (https://host:puerto de la cola)" >&2
