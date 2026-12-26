@@ -21,6 +21,7 @@ _TAREA = "cerebro"
 _ESTADO = "ciclo_cerebro"
 _INICIO = time(*compuerta._HORAS_ENCENDIDO[_TAREA])
 _MAX_DETALLE = 8
+_INTENTOS_LOG = 3
 # En orden de importancia: con muchas fuentes ausentes, el recorte se lleva las últimas
 _DETALLE = ("error:", "fase generativa diferida:", "portadas:", "ingest:", "fuente ausente:")
 _INGESTA = re.compile(r"cambios pendientes: (\d+); cola restante: \d+, fallidos: (\d+), cortados: (\d+)$")
@@ -75,22 +76,22 @@ def _del_cronjob(job: dict) -> bool:
                for o in job["metadata"].get("ownerReferences") or [])
 
 
-def _codigo(pod: dict) -> int | None:
+def _terminado(pod: dict) -> dict | None:
     for c in pod.get("status", {}).get("containerStatuses") or []:
         if c.get("name") == "cerebro":
-            return (c.get("state", {}).get("terminated") or {}).get("exitCode")
+            return c.get("state", {}).get("terminated")
     return None
 
 
 def _resultado(nombre: str, ejecutar: Ejecutar) -> tuple[int | None, list[str]]:
-    """Código de salida del contenedor cerebro y las líneas de su log; (None, []) si no llegó a terminar."""
+    """Código de salida y líneas del log del último intento terminado; (None, []) si ninguno llegó a terminar."""
     pods = _kubectl_json(ejecutar, "-n", _NS, "get", "pods", "-l", f"job-name={nombre}").get("items") or []
-    for pod in pods:
-        codigo = _codigo(pod)
-        if codigo is not None:
-            log = _kubectl(ejecutar, "-n", _NS, "logs", pod["metadata"]["name"], "-c", "cerebro")
-            return codigo, [x.strip() for x in log.splitlines()]
-    return None, []
+    terminados = [(t, pod["metadata"]["name"]) for pod in pods if (t := _terminado(pod))]
+    if not terminados:
+        return None, []
+    fin, pod = max(terminados, key=lambda x: x[0].get("finishedAt") or "")
+    log = _kubectl(ejecutar, "-n", _NS, "logs", pod, "-c", "cerebro")
+    return fin.get("exitCode"), [x.strip() for x in log.splitlines()]
 
 
 def _aviso(nombre: str, fin: dict, codigo: int | None, lineas: list[str], estado: dict) -> str:
@@ -107,23 +108,47 @@ def _aviso(nombre: str, fin: dict, codigo: int | None, lineas: list[str], estado
     return "\n".join([f"El ciclo de second-brain ha fallado ({nombre}, {causa}).", *detalle])
 
 
-def _vigilar(estado: dict, ejecutar: Ejecutar) -> str:
+def _confirmar(estado: dict) -> None:
+    """El Job existe: da por hecho el día en que se pidió crearlo."""
+    compuerta.marcar_hecho(_TAREA, datetime.fromisoformat(estado.pop("creando")))
+
+
+def _soltar(estado: dict) -> None:
+    for clave in ("job", "creando", "intentos_log"):
+        estado.pop(clave, None)
+
+
+def _vigilar(estado: dict, ahora: datetime, ejecutar: Ejecutar) -> str:
     nombre = estado["job"]
     job = next((j for j in _jobs(ejecutar) if j["metadata"]["name"] == nombre), None)
     if job is None:
-        del estado["job"]
+        sin_crear = "creando" in estado
+        _soltar(estado)
+        if sin_crear:
+            return _lanzar(estado, ahora, ejecutar)
         return f"El Job {nombre} del ciclo de second-brain ya no existe; no sé cómo terminó."
+    if "creando" in estado:
+        _confirmar(estado)
     fin = _fin(job)
     if fin is None:
         return ""
-    codigo, lineas = _resultado(nombre, ejecutar)
+    sin_log = ""
+    try:
+        codigo, lineas = _resultado(nombre, ejecutar)
+    except Fallo as e:
+        estado["intentos_log"] = estado.get("intentos_log", 0) + 1
+        if estado["intentos_log"] < _INTENTOS_LOG:
+            raise
+        codigo, lineas, sin_log = None, [], f"No pude leer su log: {e}"
     aviso = _aviso(nombre, fin, codigo, lineas, estado)
+    if sin_log:
+        aviso = f"{aviso or f'El ciclo de second-brain ({nombre}) terminó bien.'}\n{sin_log}"
     if ingesta := _ingesta(lineas):
         estado["fallos"] = list(ingesta[1:])
     # Por qué: la ausencia se calla solo hasta haber visto un ciclo con todas las memorias y guías
     if _con_prefijo(lineas, "recolectar:") and not _faltan_memorias_o_guias(lineas):
         estado["fuentes_vistas"] = True
-    del estado["job"]
+    _soltar(estado)
     return aviso
 
 
@@ -134,16 +159,18 @@ def _lanzar(estado: dict, ahora: datetime, ejecutar: Ejecutar) -> str:
     if decision != "EJECUTAR":
         return motivo if decision == "AVISAR" else ""
     try:
-        # Por qué nombre por día: si create agotó el tiempo pero creó el Job, el paso siguiente lo encuentra
+        # Por qué nombre por día: un Job de hoy que ya exista se adopta en vez de crear otro
         nombre = f"cerebro-hermes-{ahora:%Y%m%d}"
         jobs = _jobs(ejecutar)
         if all(j["metadata"]["name"] != nombre for j in jobs):
             # Por qué: concurrencyPolicy no ve los Jobs creados a mano y dos ciclos chocan en el cerrojo de la bóveda
             if any(_del_cronjob(j) and _fin(j) is None for j in jobs):
                 return ""
+            # Por qué antes de create: si agota el tiempo pero crea el Job, se vigila sin esperar a la compuerta
+            estado.update(job=nombre, creando=ahora.isoformat())
             _kubectl(ejecutar, "-n", _NS, "create", "job", f"--from=cronjob/{_CRONJOB}", nombre)
-        estado["job"] = nombre
-        compuerta.marcar_hecho(_TAREA, ahora)
+        estado.update(job=nombre, creando=ahora.isoformat())
+        _confirmar(estado)
         return ""
     finally:
         compuerta.terminar(_TAREA)
@@ -153,10 +180,10 @@ def paso(ahora: datetime, ejecutar: Ejecutar = ejecutar_kubectl) -> str:
     """Un paso del cron; `ahora` es la hora de Canarias. Devuelve el aviso o vacío."""
     estado = leer_json(_ESTADO, {})
     try:
-        aviso = _vigilar(estado, ejecutar) if estado.get("job") else _lanzar(estado, ahora, ejecutar)
+        aviso = _vigilar(estado, ahora, ejecutar) if estado.get("job") else _lanzar(estado, ahora, ejecutar)
     except Fallo as e:
         hoy = ahora.date().isoformat()
-        accion = "vigilar" if estado.get("job") else "lanzar"
+        accion = "vigilar" if estado.get("job") and "creando" not in estado else "lanzar"
         aviso = "" if estado.get("error_dia") == hoy else f"No puedo {accion} el ciclo de second-brain: {e}"
         estado["error_dia"] = hoy
     escribir_json(_ESTADO, estado)

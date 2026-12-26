@@ -226,3 +226,48 @@ def test_un_error_de_kubectl_vigilando_no_pierde_el_job(cluster):
     cluster.error = None
     cluster.terminar(nombre, 1, "error: boom")
     assert "boom" in ciclo_cerebro.paso(AHORA.replace(hour=6), cluster)
+
+
+def test_con_reintentos_se_lee_el_ultimo_intento(cluster):
+    nombre = lanzado(cluster)
+    cluster.terminar(nombre, 0, log(ingeridas=0, diferida="sin conexión"))
+    ultimo = cluster.pods[nombre][0]
+    ultimo["status"]["containerStatuses"][0]["state"]["terminated"]["finishedAt"] = "2026-12-27T04:40:00Z"
+    primero = {"metadata": {"name": "primero"}, "status": {"containerStatuses": [{"name": "cerebro", "state": {
+        "terminated": {"exitCode": 1, "finishedAt": "2026-12-27T04:30:00Z"}}}]}}
+    cluster.pods[nombre] = [primero, ultimo]
+    cluster.logs["primero"] = "error: viejo"
+    assert "sin conexión" in ciclo_cerebro.paso(AHORA.replace(hour=5), cluster)
+
+
+@pytest.mark.parametrize("codigo, resultado", [(0, "terminó bien"), (1, "ha fallado")])
+def test_un_log_ilegible_no_atasca_el_ciclo(cluster, codigo, resultado):
+    nombre = lanzado(cluster)
+    cluster.terminar(nombre, codigo, "")
+    del cluster.logs[f"{nombre}-abcde"]
+
+    def sin_logs(args):
+        return (1, "nodo inaccesible") if args[3] == "logs" else cluster(args)
+
+    assert "No puedo vigilar" in ciclo_cerebro.paso(AHORA.replace(hour=5), sin_logs)
+    assert ciclo_cerebro.paso(AHORA.replace(hour=5, minute=25), sin_logs) == ""
+    aviso = ciclo_cerebro.paso(AHORA.replace(hour=5, minute=30), sin_logs)
+    assert resultado in aviso and "nodo inaccesible" in aviso
+    lanzado(cluster, AHORA.replace(day=28))
+
+
+def test_un_job_creado_sin_respuesta_se_vigila_con_la_cola_ocupada_y_otro_dia(cluster, monkeypatch):
+    cluster.sin_respuesta_al_crear = True
+    ciclo_cerebro.paso(AHORA.replace(hour=23, minute=55), cluster)
+    monkeypatch.setattr(compuerta.cola, "disponibilidad", lambda: D_.OCUPADA)
+    cluster.terminar("cerebro-hermes-20261227", 1, "error: boom")
+    assert "boom" in ciclo_cerebro.paso(AHORA.replace(day=28, hour=0, minute=0), cluster)
+
+
+def test_si_create_falla_se_reintenta_sin_dar_el_job_por_perdido(cluster):
+    def sin_permiso(args):
+        return (1, "Forbidden") if args[3] == "create" else cluster(args)
+
+    assert "No puedo lanzar" in ciclo_cerebro.paso(AHORA, sin_permiso)
+    assert ciclo_cerebro.paso(AHORA.replace(minute=25), sin_permiso) == ""
+    assert lanzado(cluster, AHORA.replace(minute=30)) == "cerebro-hermes-20261227"

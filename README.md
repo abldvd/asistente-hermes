@@ -72,7 +72,7 @@ Son crons `--no-agent` de Hermes: ejecutan el script y entregan su salida tal cu
 | `noticias` | `cron_noticias.py` | `*/30 8-23 * * *` |
 | `ciclo-cerebro` | `cron_ciclo_cerebro.py` | `*/5 * * * *` |
 
-`ciclo-cerebro` enciende el PC a las 4:15, crea un Job desde el CronJob `cerebro` del namespace `second-brain`, mira su resultado y avisa si falla o si termina sin ingerir nada por haber diferido la fase generativa. La salida 2 debida solo a memorias o guías ausentes se calla hasta que haya visto un ciclo con todas presentes. Hermes necesita en ese namespace permiso para leer el CronJob, leer y crear Jobs y leer los pods y sus logs (lo define el repositorio del clúster).
+`ciclo-cerebro` enciende el PC a las 4:15, crea un Job desde el CronJob `cerebro` del namespace `second-brain`, mira su resultado y avisa si falla o si termina sin ingerir nada por haber diferido la fase generativa. Si el pod de un Job terminado sigue sin poder leerse tras 3 intentos, avisa del resultado sin el log. La salida 2 debida solo a memorias o guías ausentes se calla hasta que haya visto un ciclo con todas presentes. Hermes necesita en ese namespace permiso para leer el CronJob, leer y crear Jobs y leer los pods y sus logs (lo define el repositorio del clúster).
 
 Antes de crearlos, `hermes cron list --all` indica cuáles existen ya.
 
