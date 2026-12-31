@@ -1,4 +1,4 @@
-"""Una pregunta a un modelo gratis de OpenRouter, para cuando la cola de IA del PC no está disponible y el usuario lo pide.
+"""Una pregunta a un modelo de OpenRouter. Cuándo se usa y con qué permiso: PRIVACY.md.
 
 SOLO para tareas sin datos privados (nunca correo, calendario ni archivos personales: lo prohíbe
 SOUL.md). Sin herramientas: es un modelo más capaz que el local para razonar sobre el texto dado.

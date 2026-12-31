@@ -1,6 +1,6 @@
 # Asistente Hermes
 
-Asistente personal construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario. Corre en un contenedor Linux (clúster k3s), usa modelos locales servidos por una cola de GPU en otra máquina de casa y recurre a OpenRouter solo con permiso expreso y sin datos privados.
+Asistente personal construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario. Corre en un contenedor Linux (clúster k3s), usa modelos locales servidos por una cola de GPU en otra máquina de casa y recurre a OpenRouter solo sin datos privados y con permiso expreso, salvo las excepciones de [PRIVACY.md](PRIVACY.md).
 
 Qué hace:
 
@@ -8,7 +8,7 @@ Qué hace:
 - Propone eventos de calendario a partir de los correos y solo los crea tras confirmación.
 - Ejecuta tareas diarias (búsqueda de empleo, noticias) y responde por Telegram.
 - Lanza y vigila el ciclo diario de second-brain en el clúster.
-- Si la cola de IA no está disponible, pregunta si se enciende el PC, se espera o se responde ese solo mensaje con OpenRouter.
+- Si la cola de IA no está disponible, el chat privado nunca pasa a OpenRouter: con el PC apagado o en error pregunta si se enciende o se espera; con el PC ocupado o en pausa, espera.
 
 Privacidad: ver [PRIVACY.md](PRIVACY.md).
 
@@ -49,7 +49,7 @@ Sin valores reales en el repositorio: se inyectan al contenedor (Secret o Config
 | `COLA_CA` | ruta del PEM de la CA privada de la cola |
 | `RELE_URL`, `RELE_TOKEN` | relé que enciende el PC (Wake-on-LAN) |
 | `AGENTE_URL`, `AGENTE_TOKEN` | agente del PC (estado de juegos y GPU) |
-| `OPENROUTER_API_KEY` | modelos gratuitos de OpenRouter, solo para tareas sin datos privados; sin ella no se ofrece |
+| `OPENROUTER_API_KEY` | modelos de OpenRouter, solo para tareas sin datos privados; sin ella no se ofrece |
 | `ASISTENTE_ESTADO` | carpeta de estado (por defecto `estado/` del repositorio); debe estar en un volumen persistente |
 | `TZ` | zona horaria del contenedor (`Atlantic/Canary`) |
 | `HERMES_HOME` | datos de Hermes (por defecto `~/.hermes`) |
