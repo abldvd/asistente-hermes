@@ -49,7 +49,7 @@ Sin valores reales en el repositorio: se inyectan al contenedor (Secret o Config
 | `COLA_CA` | ruta del PEM de la CA privada de la cola |
 | `RELE_URL`, `RELE_TOKEN` | relé que enciende el PC (Wake-on-LAN) |
 | `AGENTE_URL`, `AGENTE_TOKEN` | agente del PC (estado de juegos y GPU) |
-| `OPENROUTER_API_KEY` | modelos gratuitos de OpenRouter, solo para tareas sin datos privados; sin ella no se ofrece |
+| `OPENROUTER_API_KEY` | modelos de OpenRouter, solo para tareas sin datos privados; sin ella no se ofrece |
 | `ASISTENTE_ESTADO` | carpeta de estado (por defecto `estado/` del repositorio); debe estar en un volumen persistente |
 | `TZ` | zona horaria del contenedor (`Atlantic/Canary`) |
 | `HERMES_HOME` | datos de Hermes (por defecto `~/.hermes`) |
