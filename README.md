@@ -1,6 +1,6 @@
 # Asistente Hermes
 
-Asistente personal construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario. Corre en un contenedor Linux (clúster k3s), usa modelos locales servidos por una cola de GPU en otra máquina de casa y recurre a OpenRouter solo con permiso expreso y sin datos privados.
+Asistente personal construido sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) para un único usuario. Corre en un contenedor Linux (clúster k3s), usa modelos locales servidos por una cola de GPU en otra máquina de casa y recurre a OpenRouter solo sin datos privados y con permiso expreso, salvo las excepciones de [PRIVACY.md](PRIVACY.md).
 
 Qué hace:
 
@@ -8,7 +8,7 @@ Qué hace:
 - Propone eventos de calendario a partir de los correos y solo los crea tras confirmación.
 - Ejecuta tareas diarias (búsqueda de empleo, noticias) y responde por Telegram.
 - Lanza y vigila el ciclo diario de second-brain en el clúster.
-- Si la cola de IA no está disponible, pregunta si se enciende el PC, se espera o se responde ese solo mensaje con OpenRouter.
+- Si la cola de IA no está disponible, el chat privado pregunta si se enciende el PC o se espera, sin pasar a OpenRouter.
 
 Privacidad: ver [PRIVACY.md](PRIVACY.md).
 

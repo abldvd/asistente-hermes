@@ -1,6 +1,6 @@
 # Política de privacidad — Asistente Hermes
 
-Última actualización: 7 de diciembre de 2026.
+Última actualización: 31 de diciembre de 2026.
 
 Asistente Hermes es una aplicación de **uso personal**: la usa únicamente su propietario, con sus propias cuentas de Google. No se ofrece al público ni tiene otros usuarios.
 
@@ -14,7 +14,9 @@ Con la autorización OAuth del propietario, la aplicación accede a:
 ## Cómo se usan
 
 - Los datos se procesan **solo en las máquinas de casa del propietario**: un servidor, donde corre el asistente, y un PC con GPU, donde corren los modelos de lenguaje locales. El contenido de correos y eventos no se envía a servicios de inteligencia artificial en la nube.
-- OpenRouter solo se usa, con permiso expreso del propietario para cada mensaje, para tareas sin datos privados: nunca recibe correo, calendario ni archivos personales.
+- OpenRouter, un servicio de modelos de lenguaje en la nube, solo se usa para tareas sin datos privados: nunca recibe correo, calendario ni archivos personales. Cada mensaje necesita permiso expreso del propietario, con dos excepciones:
+  - **Resumen de noticias**: si el modelo local no está disponible, se hace sin preguntar con modelos gratuitos de OpenRouter. Se envían las noticias recogidas de fuentes públicas, los titulares de días anteriores y las instrucciones del resumen, que describen en general los intereses del propietario. No se envía nada de su wiki ni de sus cuentas.
+  - **Tema «OpenRouter» del chat de Telegram**: escribir en él ya cuenta como permiso. Se envían el mensaje y, como contexto, la pregunta y la respuesta anteriores de ese tema (recortadas). El propietario puede elegir allí un modelo de pago. El filtro previo rechaza credenciales, direcciones y cabeceras de correo, pero no reconoce otros datos personales: lo que se escriba en ese tema sale a OpenRouter.
 - Los resultados (resúmenes y sugerencias de eventos) se envían solo al propietario, por un bot privado de Telegram restringido a su cuenta.
 - Los tokens de acceso se guardan cifrados en el servidor, fuera del repositorio, y nunca se publican.
 
