@@ -8,7 +8,7 @@ Qué hace:
 - Propone eventos de calendario a partir de los correos y solo los crea tras confirmación.
 - Ejecuta tareas diarias (búsqueda de empleo, noticias) y responde por Telegram.
 - Lanza y vigila el ciclo diario de second-brain en el clúster.
-- Si la cola de IA no está disponible, el chat privado pregunta si se enciende el PC o se espera, sin pasar a OpenRouter.
+- Si la cola de IA no está disponible, el chat privado nunca pasa a OpenRouter: con el PC apagado o en error pregunta si se enciende o se espera; con el PC ocupado o en pausa, espera.
 
 Privacidad: ver [PRIVACY.md](PRIVACY.md).
 
