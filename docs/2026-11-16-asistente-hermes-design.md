@@ -49,11 +49,13 @@ El usuario quiere un asistente que viva en su PC (Windows 11, RTX 3060 12 GB) y 
 | Arranque | `hermes gateway install` → tarea programada `Hermes_Gateway` al iniciar sesión (el cron de Hermes corre dentro del gateway) |
 | Interfaz | Telegram por el gateway (preguntas desde el móvil o el PC), más CLI/escritorio en el PC (*decisión mía, ver Preguntas*) |
 | Correo y calendario | Skill oficial `google-workspace` (OAuth "Desktop app" en un proyecto propio de Google Cloud; solo APIs de Gmail y Calendar) |
-| Claude | Skill empaquetada `claude-code` (`claude -p` sobre la suscripción OAuth ya iniciada), llamada desde un **wrapper con tope** |
+| Claude | Skill empaquetada `claude-code` (`claude -p` sobre la suscripción OAuth ya iniciada), llamada desde un **wrapper con tope** (antecedente, ver abajo) |
 | Job Hunter | Tarea cron de Hermes que ejecuta el script actual y resume el resultado |
 | Noticias | Tarea cron de Hermes, con fuentes y temas configurables |
 
 ### Claude como subagente (nivel 2)
+
+> **Antecedente.** El wrapper con tope descrito en este documento (`asistente/claude_tope.py`, sus perfiles, la skill `claude-tope` y sus códigos de salida: 0 = ok, 20 = denegado por cuota o tope, 21 = error de `claude`) era del despliegue en Windows y se retiró del repositorio en el commit `2ae82e7` (7-dic-2026), junto con la cuota de uso y el tope de delegación. Las menciones al wrapper y a su tope en el resto del documento describen ese diseño, no el código actual.
 
 - Hermes llama a Claude con la skill `claude-code`, siempre a través de un wrapper (`claude-tope.ps1` o `.py`) que:
   1. Lee `~/.claude/uso-5h.json`: si es ≥ 80 %, se niega y lo dice.
